@@ -28,7 +28,9 @@ Before the reconnecting fix below, 63 of the 64 automatic tests ran on the phone
 | Reconnecting | About 2 s when the server stops. When the phone itself stops accepting connections, the window says so and keeps trying |
 | Screen off while mirroring | Works; the picture continues |
 
-Still to check: dropping a file on the window, notifications appearing on the Mac (macOS permission has not been given), and listening to the sound.
+Notifications appear on the Mac as banners. This was checked with the emulator, because the Pixel's Wireless debugging had turned off again; reading the Pixel's notifications passed separately.
+
+Still to check: dropping a file on the window, a Pixel notification appearing on the Mac, and listening to the sound.
 
 ## Problems found
 - **Select all did nothing.** Ridmik keeps Ctrl+A for itself. DroidLink now moves to the start of the text and selects to the end.
