@@ -39,7 +39,15 @@ Text you copy on the phone is ready to paste on the Mac, also without mirroring.
 To bring text from the Mac to the phone, open the mirroring window and press ⌘V.
 
 ## Notifications
-Turn on **Settings → Show phone notifications on this Mac**, then click **Allow** when macOS asks. The app must be in an Applications folder, otherwise macOS does not ask. If you missed the question, allow DroidLink in System Settings → Notifications. Message text becomes visible on the Mac. Click a notification to open the phone's screen.
+Turn on **Settings → Show phone notifications and calls on this Mac**, then click **Allow** when macOS asks. The app must be in an Applications folder, otherwise macOS does not ask. If you missed the question, allow DroidLink in System Settings → Notifications. Message text becomes visible on the Mac. Click a notification to open the phone's screen.
+
+## Calls
+With the same setting on, a card shows who is calling while the phone rings, for phone calls and for apps such as WhatsApp, Messenger and Instagram. It appears above full-screen apps, also while a macOS Focus is on.
+
+- **Open Phone** opens the phone's screen, where you can answer or decline.
+- **Ignore** hides the card. The phone keeps ringing.
+
+You talk through the phone: the Mac's microphone is not sent to it.
 
 ## If something goes wrong
 | Problem | Try |

@@ -48,7 +48,7 @@ No root access is needed, and no app is installed on the phone.
 - **The clipboard echo is ignored.** scrcpy can report text back that DroidLink just sent, which would replace the Mac's clipboard.
 - **The clipboard works without mirroring.** For each connected phone, `ClipboardViewModel` runs the same server without picture and sound. It pauses while a window mirrors that phone, because only the mirroring connection can recognise the echo.
 - **File names never reach the phone's shell.** `adb push` and `adb pull` send them as data, and only fixed folders can be listed. Existing files are never replaced.
-- **Notifications are read every 4 seconds** from Android's notification service. Silent and ongoing ones are skipped.
+- **Notifications are read when Android's event log reports a change,** and at least every 15 seconds. Calls are recognised by their category and their request for the whole screen, because Android marks both ringing and answered calls as ongoing. Silent and ongoing ones are skipped.
 - **Only phones the user connected before are reconnected.** Disconnecting by hand forgets a phone.
 
 ## Tests

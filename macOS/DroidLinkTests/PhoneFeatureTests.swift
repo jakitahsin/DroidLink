@@ -14,13 +14,14 @@ private func output(_ text: String, error: String = "", code: Int32 = 0) -> Proc
 }
 
 struct NotificationParserTests {
-    private func record(_ name: String, importance: Int = 3, flags: String = "0x0", extras: String) -> String {
+    private func record(_ name: String, importance: Int = 3, flags: String = "0x0", category: String = "", fullScreen: String = "null", extras: String) -> String {
         """
-            NotificationRecord(0x05: pkg=com.example.\(name) user=UserHandle{0} id=1 tag=t importance=\(importance) key=0|\(name): Notification(channel=x))
+            NotificationRecord(0x05: pkg=com.example.\(name) user=UserHandle{0} id=1 tag=t importance=\(importance) key=0|\(name): Notification(channel=x color=0x0 \(category)vis=PRIVATE))
               uid=2000 userId=0
               flags=\(flags)
               key=0|\(name)
               notification=
+                    fullscreenIntent=\(fullScreen)
                     extras={
         \(extras)
                     }
@@ -50,9 +51,25 @@ struct NotificationParserTests {
         #expect(NotificationParser.parse("").isEmpty)
     }
 
+    @Test func findsRingingCalls() {
+        let extras = "                android.title=String (Rahim)"
+        func isCall(flags: String, fullScreen: String = "null", type: Int? = nil) -> Bool? {
+            NotificationParser.parse(record(
+                "chat", flags: flags, category: "category=call actions=2 ", fullScreen: fullScreen,
+                extras: extras + (type.map { "\n                android.callType=Integer (\($0))" } ?? ""))).first?.isIncomingCall
+        }
+        #expect(isCall(flags: "0xc6") == true, "Messenger")
+        #expect(isCall(flags: "0x2c2") == true, "WhatsApp, which also marks it as a group")
+        #expect(isCall(flags: "0x2", fullScreen: "PendingIntent{1: x}") == true)
+        #expect(isCall(flags: "0x2", type: 1) == true)
+        #expect(isCall(flags: "0x46") == nil, "The call was answered")
+        #expect(isCall(flags: "0x82", type: 2) == nil, "The call was answered")
+    }
+
     @Test func namesApps() {
         func name(_ package: String) -> String { PhoneNotification(key: "", package: package, title: "", text: "").appName }
-        #expect(name("com.whatsapp") == "Whatsapp")
+        #expect(name("com.whatsapp") == "WhatsApp")
+        #expect(name("com.facebook.orca") == "Messenger")
         #expect(name("com.instagram.android") == "Instagram")
     }
 }
@@ -65,22 +82,48 @@ struct NotificationsViewModelTests {
         func show(_ notification: PhoneNotification, from serial: String) { shown.append(notification.text) }
     }
 
+    private final class Panel: CallShowing {
+        var calls: [IncomingCall] = []
+        func show(_ calls: [IncomingCall]) { self.calls = calls }
+    }
+
     @MainActor private final class Reader: PhoneNotificationReading {
         var texts = ["old"]
         func notifications(of serial: String, using adb: ADBInstallation) async throws -> [PhoneNotification] {
-            texts.map { PhoneNotification(key: "k", package: "p", title: "t", text: $0) }
+            texts.map { PhoneNotification(key: "k", package: "p", title: "t", text: $0, isIncomingCall: $0 == "call") }
         }
+        func waitForChange(on serial: String, using adb: ADBInstallation) async throws {}
+    }
+
+    @Test func showsACallUntilItStopsRinging() async {
+        let center = Center(), reader = Reader(), panel = Panel()
+        let model = NotificationsViewModel(reader: reader, center: center, calls: panel)
+        reader.texts = ["call"]
+        await model.check("A", using: adb)
+        #expect(panel.calls.map(\.caller) == ["t"], "Also at the first look")
+        model.ignore(panel.calls[0])
+        await model.check("A", using: adb)
+        #expect(panel.calls.isEmpty, "Ignored while it rings")
+        reader.texts = []
+        await model.check("A", using: adb)
+        reader.texts = ["call"]
+        await model.check("A", using: adb)
+        #expect(panel.calls.count == 1, "A new call shows again")
+        reader.texts = []
+        await model.check("A", using: adb)
+        #expect(panel.calls.isEmpty)
+        #expect(center.shown.isEmpty, "A call is not also a notification")
     }
 
     @Test func showsOnlyNewNotificationsOnce() async {
         let center = Center(), reader = Reader()
-        let model = NotificationsViewModel(reader: reader, center: center)
+        let model = NotificationsViewModel(reader: reader, center: center, calls: Panel())
         await model.start()
-        await model.check(["A"], using: adb)
+        await model.check("A", using: adb)
         #expect(center.shown.isEmpty)
         reader.texts = ["old", "new"]
-        await model.check(["A"], using: adb)
-        await model.check(["A"], using: adb)
+        await model.check("A", using: adb)
+        await model.check("A", using: adb)
         #expect(center.shown == ["new"])
     }
 }

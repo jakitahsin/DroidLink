@@ -33,7 +33,7 @@ struct SettingsView: View {
             Section {
                 Toggle("Reconnect automatically", isOn: $settings.reconnects)
                 Toggle("Copy the phone's clipboard to this Mac", isOn: $settings.mirroring.sharesClipboard)
-                Toggle("Show phone notifications on this Mac", isOn: $settings.showsNotifications)
+                Toggle("Show phone notifications and calls on this Mac", isOn: $settings.showsNotifications)
                 if settings.showsNotifications, notifications.isBlocked {
                     Text("macOS is blocking these. Allow DroidLink in System Settings → Notifications.")
                         .foregroundStyle(.secondary)

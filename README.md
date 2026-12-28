@@ -18,7 +18,7 @@ Android-to-macOS wireless screen mirroring and device control.
 - The phone's sound on the Mac
 - Copy and paste in both directions
 - File transfer in both directions, and screenshots
-- Phone notifications on the Mac (off until you turn it on)
+- Phone notifications and incoming calls on the Mac (off until you turn it on)
 
 See `Documentation/USER_GUIDE.md` for how to use it and `Documentation/ARCHITECTURE.md` for how it works.
 

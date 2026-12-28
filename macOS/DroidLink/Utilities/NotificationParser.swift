@@ -23,11 +23,13 @@ enum NotificationParser {
     }
 
     private struct Record {
-        private static let ongoing = 0x2, groupSummary = 0x200
+        private static let ongoing = 0x2, highPriority = 0x80, groupSummary = 0x200
 
         private var key: String?
         private let package: String
         private let importance: Int
+        private let isCall: Bool
+        private var hasFullScreen = false
         private var flags = 0
         private var isReadingExtras = false
         private var field: String?
@@ -37,6 +39,7 @@ enum NotificationParser {
             guard let match = header.firstMatch(of: /pkg=(\S+) .*?importance=(-?\d+)/) else { return nil }
             package = String(match.1)
             importance = Int(match.2) ?? 0
+            isCall = header.contains(" category=call ")
         }
 
         mutating func read(_ line: String) {
@@ -52,6 +55,8 @@ enum NotificationParser {
                 }
             } else if line == "extras={" {
                 isReadingExtras = true
+            } else if line.hasPrefix("fullscreenIntent="), line != "fullscreenIntent=null" {
+                hasFullScreen = true
             } else if key == nil, line.hasPrefix("key=") {
                 key = String(line.dropFirst(4))
             } else if line.hasPrefix("flags=0x"), flags == 0 {
@@ -59,7 +64,19 @@ enum NotificationParser {
             }
         }
 
+        /// Every app keeps a notification during a call as well. Only a ringing call wants the
+        /// whole screen, and Android 12 can also say so itself: call type 1 is incoming.
+        private var isRinging: Bool {
+            guard isCall else { return false }
+            if let type = values["android.callType"] { return type == "Integer (1)" }
+            return hasFullScreen || flags & Self.highPriority != 0
+        }
+
         var notification: PhoneNotification? {
+            if let key, isRinging {
+                return PhoneNotification(
+                    key: key, package: package, title: value("android.title"), text: value("android.text"), isIncomingCall: true)
+            }
             // Music players, downloads and silent notifications would only be noise on the Mac.
             guard let key, importance >= 3, flags & (Self.ongoing | Self.groupSummary) == 0 else { return nil }
             let title = value("android.title"), text = value("android.text")

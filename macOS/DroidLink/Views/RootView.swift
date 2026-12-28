@@ -13,6 +13,10 @@ struct RootView: View {
     @Binding var isConnecting: Bool
     let services: AppServices
 
+    private var notificationPhones: [String] {
+        settings.showsNotifications ? devices.connectedSerials : []
+    }
+
     private var clipboardPhones: [String] {
         settings.mirroring.sharesClipboard ? services.clipboard.phonesToWatch(devices.connectedSerials) : []
     }
@@ -40,19 +44,19 @@ struct RootView: View {
         .task(id: settings.showsNotifications) {
             guard settings.showsNotifications else { return }
             await notifications.start()
-            while !Task.isCancelled {
-                if let adb = devices.installation {
-                    await notifications.check(devices.connectedSerials, using: adb)
-                }
-                try? await Task.sleep(for: .seconds(4))
-            }
+        }
+        .task(id: notificationPhones) {
+            guard let adb = devices.installation else { return }
+            await notifications.watch(notificationPhones, using: adb)
         }
         .task(id: clipboardPhones) {
             guard let adb = devices.installation else { return }
             await services.clipboard.watch(clipboardPhones, using: adb)
         }
         .onAppear {
-            services.notificationCenter.onOpen = { serial in
+            services.notificationCenter.onOpen = { openWindow(id: WindowID.mirror, value: $0) }
+            services.callPanel.onOpen = { serial in
+                NSApplication.shared.activate()
                 openWindow(id: WindowID.mirror, value: serial)
             }
         }

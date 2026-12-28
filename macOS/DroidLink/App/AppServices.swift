@@ -8,6 +8,7 @@ final class AppServices {
     let notifications: NotificationsViewModel
     let clipboard: ClipboardViewModel
     let notificationCenter = MacNotificationCenter()
+    let callPanel = CallPanel()
     private let runner = ProcessRunner()
 
     init() {
@@ -22,7 +23,8 @@ final class AppServices {
             reconnects: { settings.reconnects })
         clipboard = ClipboardViewModel(server: ScrcpyServer(runner: runner))
         notifications = NotificationsViewModel(
-            reader: PhoneNotificationService(runner: runner), center: notificationCenter)
+            reader: PhoneNotificationService(runner: runner), center: notificationCenter, calls: callPanel)
+        callPanel.onIgnore = { [notifications] in notifications.ignore($0) }
     }
 
     func makeMirroring(serial: String) -> MirroringViewModel {

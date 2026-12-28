@@ -39,6 +39,7 @@ Still to check: dropping a file on the window, a Pixel notification appearing on
 - **A 0.7 MB helper file could stay on the phone** after a lost connection. DroidLink now removes files older than an hour the next time it starts mirroring.
 - **The window gave up after about two minutes, and Try Again never worked** when the phone came back on a new port. The window now waits as long as the phone is away, and always looks up the new port. Tested with a simulated long absence on the phone, not yet by really turning Wireless debugging off and on.
 - **Text copied on the phone only reached the Mac while mirroring.** It now arrives whenever the phone is connected, within 0.13 seconds: 12 of 12 simulated copies on the Pixel reached the Mac through the installed app. It cannot work while the phone is locked: Android then hides the clipboard.
+- **Incoming calls were not shown,** because Android marks them as ongoing, like music. They now appear as a card. The rules come from real Messenger and WhatsApp calls in the Pixel's log; a real call with the new version has not been tested yet.
 - **macOS never asked for notification permission** when the app ran from a temporary folder. It asks when the app is in an Applications folder.
 
 The phone is now also kept awake while it is being mirrored, not only while it is charging. This uses more battery.

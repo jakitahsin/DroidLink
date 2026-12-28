@@ -329,6 +329,25 @@ struct LiveDeviceTests {
         #expect(found.contains { $0.title == "Rahim (work)" && $0.text == text })
     }
 
+    @Test(.timeLimit(.minutes(1))) func noticesANotificationAtOnce() async throws {
+        let adb = try await ADBLocator(runner: runner).locate(customPath: nil)
+        let service = PhoneNotificationService(runner: runner)
+        // Let earlier changes pass, so that only the new one can end the wait.
+        try await Task.sleep(for: .seconds(3))
+        let post = Task {
+            try await Task.sleep(for: .seconds(1))
+            _ = try await shell("cmd notification post -t 'DroidLink' droidlink-wait 'Test'", adb: adb)
+            return ContinuousClock.now
+        }
+        try await service.waitForChange(on: serial, using: adb)
+        let noticed = ContinuousClock.now
+        let delay = try await post.value - noticed
+        print("Sound: noticed \(.zero - delay) after the phone confirmed it")
+        #expect(abs(delay / .seconds(1)) < 1, "The wait ends because of this notification")
+        let found = try await service.notifications(of: serial, using: adb)
+        #expect(found.contains { $0.title == "DroidLink" })
+    }
+
     /// A long run with constant movement. `DROIDLINK_ENDURANCE` sets its length in seconds.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["DROIDLINK_ENDURANCE"] != nil)) @MainActor
     func keepsRunningWithoutGrowing() async throws {
