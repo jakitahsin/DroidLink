@@ -35,7 +35,10 @@ struct ScrcpyConnection: Sendable {
 struct ScrcpyServer: MirroringStarting {
     /// The server refuses to run when this does not match the bundled file.
     static let version = "5.2"
-    private static let phonePath = "/data/local/tmp/droidlink-server.jar"
+
+    /// Every session has its own copy, because the server deletes its file when it ends.
+    /// A shared file could disappear while the next session is starting.
+    private static func phonePath(_ id: String) -> String { "/data/local/tmp/droidlink-server-\(id).jar" }
 
     let runner: any ProcessRunning
     var file = Bundle.main.url(forResource: "scrcpy-server", withExtension: nil)
@@ -45,7 +48,7 @@ struct ScrcpyServer: MirroringStarting {
         // Separates this session from others on the same phone.
         let id = String(format: "%08x", UInt32.random(in: 1...0x7FFF_FFFF))
 
-        _ = try await run(["push", file.path(percentEncoded: false), Self.phonePath], serial, adb, timeout: .seconds(60))
+        _ = try await run(["push", file.path(percentEncoded: false), Self.phonePath(id)], serial, adb, timeout: .seconds(60))
         // Port 0 lets ADB choose a free port. ADB listens on this Mac only.
         let answer = try await run(["forward", "tcp:0", "localabstract:scrcpy_\(id)"], serial, adb)
         guard let port = UInt16(answer.trimmingCharacters(in: .whitespacesAndNewlines)) else {
@@ -61,12 +64,15 @@ struct ScrcpyServer: MirroringStarting {
         }
         // Open streams keep working without the tunnel, so it is removed at once and can never
         // be left behind. The separate task also runs when this one was cancelled.
-        await Task { _ = try? await run(["forward", "--remove", "tcp:\(port)"], serial, adb) }.value
+        await Task {
+            _ = try? await run(["forward", "--remove", "tcp:\(port)"], serial, adb)
+            if case .failure = result { _ = try? await run(["shell", "rm", "-f", Self.phonePath(id)], serial, adb) }
+        }.value
         return try result.get()
     }
 
     static func arguments(serial: String, id: String, options: MirroringOptions) -> [String] {
-        ["-s", serial, "shell", "CLASSPATH=\(phonePath)", "app_process", "/",
+        ["-s", serial, "shell", "CLASSPATH=\(phonePath(id))", "app_process", "/",
          "com.genymobile.scrcpy.Server", version, "scid=\(id)"] + options.serverArguments
     }
 

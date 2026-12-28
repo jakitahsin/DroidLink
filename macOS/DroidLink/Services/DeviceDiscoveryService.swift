@@ -8,6 +8,10 @@ struct ADBCommandError: LocalizedError, Equatable {
         let text = [output.standardError, output.standardOutput]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
+        if let text, text.contains(/device '.*' not found|device offline/) {
+            message = "The phone is no longer connected."
+            return
+        }
         message = text ?? "ADB stopped with code \(output.exitCode)."
     }
 

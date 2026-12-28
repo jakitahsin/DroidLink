@@ -31,10 +31,14 @@ final class MirroringViewModel {
     @ObservationIgnored private let options: @MainActor () -> MirroringOptions
     @ObservationIgnored private let reconnects: @MainActor () -> Bool
     @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private let pasteboard: NSPasteboard
     @ObservationIgnored private let maximumRetries = 60
     @ObservationIgnored private var control: SocketStream?
     @ObservationIgnored private var sharesClipboard = true
     @ObservationIgnored private var hardwareID: String?
+    /// Text sent to the phone's clipboard moments ago. The phone can report it back, and that
+    /// echo must not replace what is on the Mac's clipboard.
+    @ObservationIgnored private var recentlySent: [(text: String, time: ContinuousClock.Instant)] = []
     @ObservationIgnored private var hadPicture = false
     @ObservationIgnored private var noticeCount = 0
 
@@ -45,7 +49,8 @@ final class MirroringViewModel {
         adb: @escaping @MainActor () -> ADBInstallation?,
         options: @escaping @MainActor () -> MirroringOptions,
         reconnects: @escaping @MainActor () -> Bool,
-        retryDelay: Duration = .seconds(2)
+        retryDelay: Duration = .seconds(2),
+        pasteboard: NSPasteboard = .general
     ) {
         self.serial = serial
         self.server = server
@@ -54,6 +59,7 @@ final class MirroringViewModel {
         self.options = options
         self.reconnects = reconnects
         self.retryDelay = retryDelay
+        self.pasteboard = pasteboard
         layer.videoGravity = .resizeAspect
     }
 
@@ -116,7 +122,8 @@ final class MirroringViewModel {
             phase = .streaming
             if options.turnsScreenOff { setPhoneScreen(on: false) }
         case .clipboard(let text):
-            let pasteboard = NSPasteboard.general
+            recentlySent.removeAll { $0.time < .now - .seconds(2) }
+            guard !recentlySent.contains(where: { $0.text == text }) else { return }
             guard !text.isEmpty, pasteboard.string(forType: .string) != text else { return }
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
@@ -129,6 +136,7 @@ final class MirroringViewModel {
 
     func send(_ message: ControlMessage) {
         guard phase == .streaming else { return }
+        if case .setClipboard(let text, _) = message { recentlySent.append((text, .now)) }
         control?.send(message.data)
     }
 
@@ -165,7 +173,7 @@ final class MirroringViewModel {
     }
 
     func paste() {
-        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
+        guard let text = pasteboard.string(forType: .string), !text.isEmpty else { return }
         // scrcpy refuses messages above 256 KB and would end the session.
         guard text.utf8.count < 250_000 else {
             show("That text is too long to paste")

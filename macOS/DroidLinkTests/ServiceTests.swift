@@ -102,6 +102,7 @@ struct ADBServiceTests {
         let service = DeviceDiscoveryService(runner: FakeRunner { _, _ in output("", error: "adb: broken\n", code: 1) })
         let error = await #expect(throws: ADBCommandError.self) { try await service.devices(using: adb) }
         #expect(error?.message == "adb: broken")
+        #expect(ADBCommandError(output("", error: "adb: device 'A' not found", code: 1)).message == "The phone is no longer connected.")
     }
 
     @Test func connectTreatsFailureMessageAsError() async throws {
