@@ -56,7 +56,7 @@ enum NotificationParser {
                 }
             } else if line == "extras={" {
                 isReadingExtras = true
-            } else if isCall, let match = line.firstMatch(of: /^\[\d+\] "(.*)" -> /) {
+            } else if isCall, let match = line.firstMatch(of: #/^\[\d+\] "(.*)" -> /#) {
                 actions.append(match.1.lowercased())
             } else if line.hasPrefix("fullscreenIntent="), line != "fullscreenIntent=null" {
                 hasFullScreen = true

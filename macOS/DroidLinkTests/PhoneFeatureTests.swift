@@ -23,7 +23,7 @@ struct NotificationParserTests {
               notification=
                     fullscreenIntent=\(fullScreen)
                     actions={
-\(actions.enumerated().map { "                        [\($0)] \"\($1)\" -> PendingIntent{1: x}" }.joined(separator: "\n"))
+        \(actions.enumerated().map { "                        [\($0)] \"\($1)\" -> PendingIntent{1: x}" }.joined(separator: "\n"))
                       }
                     extras={
         \(extras)
