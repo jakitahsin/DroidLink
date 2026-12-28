@@ -20,11 +20,15 @@ Before the reconnecting fix below, 63 of the 64 automatic tests ran on the phone
 | Copy with the phone's own Copy button | Reaches the Mac |
 | Sound | Sound data arrives; not yet listened to through the speakers |
 | Files both ways, screenshot | Pass |
+| Cut | Passes |
+| Pinch to zoom in and out | Works, tested with simulated trackpad events |
+| App Switcher and Files buttons | Work in the app window |
+| Locking the phone when mirroring ends | Works |
 | Rotation, reading notifications | Pass |
 | Reconnecting | About 2 s when the server stops. When the phone itself stops accepting connections, the window says so and keeps trying |
 | Screen off while mirroring | Works; the picture continues |
 
-Not tested on the phone: pinch, drag and drop of files, cut, the App Switcher and Files buttons in the window, locking the phone at the end, and notifications appearing on the Mac.
+Still to check: dropping a file on the window, notifications appearing on the Mac (macOS permission has not been given), and listening to the sound.
 
 ## Problems found
 - **Select all did nothing.** Ridmik keeps Ctrl+A for itself. DroidLink now moves to the start of the text and selects to the end.
@@ -32,5 +36,6 @@ Not tested on the phone: pinch, drag and drop of files, cut, the App Switcher an
 - **Copy did nothing after selecting backwards.** Android refuses to copy when the cursor is at the very start of the text. Selecting forwards avoids this.
 - **A 0.7 MB helper file could stay on the phone** after a lost connection. DroidLink now removes files older than an hour the next time it starts mirroring.
 - **The window gave up after about two minutes, and Try Again never worked** when the phone came back on a new port. The window now waits as long as the phone is away, and always looks up the new port. Tested with a simulated long absence on the phone, not yet by really turning Wireless debugging off and on.
+- **macOS never asked for notification permission** when the app ran from a temporary folder. It asks when the app is in an Applications folder.
 
 The phone is now also kept awake while it is being mirrored, not only while it is charging. This uses more battery.

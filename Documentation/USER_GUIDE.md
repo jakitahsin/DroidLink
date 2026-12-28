@@ -34,7 +34,7 @@ Click **Mirror Screen**. Close the window to stop.
 - **Phone to Mac:** click the folder button, select files, then **Save to Mac**. They go to the Mac's Downloads.
 
 ## Notifications
-Turn on **Settings → Show phone notifications on this Mac**, then click **Allow** when macOS asks. Message text becomes visible on the Mac. Click a notification to open the phone's screen.
+Turn on **Settings → Show phone notifications on this Mac**, then click **Allow** when macOS asks. The app must be in an Applications folder, otherwise macOS does not ask. If you missed the question, allow DroidLink in System Settings → Notifications. Message text becomes visible on the Mac. Click a notification to open the phone's screen.
 
 ## If something goes wrong
 | Problem | Try |

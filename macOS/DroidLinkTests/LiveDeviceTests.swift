@@ -224,6 +224,15 @@ struct LiveDeviceTests {
         try await Task.sleep(for: .seconds(1))
         #expect(try await fieldText() == "From Mac", "Pasting replaces the selection")
 
+        pasteboard.clearContents()
+        view.selectAll(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        view.cut(nil as Any?)
+        for _ in 0..<40 where pasteboard.string(forType: .string) == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(pasteboard.string(forType: .string) == "From Mac", "Cutting on the phone fills the Mac's clipboard")
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try await fieldText()?.contains("From Mac") == false, "Cutting removes the text")
+
         model.press(.home)
         _ = try await shell("rm", "-f", "/data/local/tmp/droidlink-ui.xml", adb: adb)
         task.cancel()
