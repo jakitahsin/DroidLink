@@ -30,6 +30,7 @@ enum NotificationParser {
         private let importance: Int
         private let isCall: Bool
         private var hasFullScreen = false
+        private var actions: [String] = []
         private var flags = 0
         private var isReadingExtras = false
         private var field: String?
@@ -55,6 +56,8 @@ enum NotificationParser {
                 }
             } else if line == "extras={" {
                 isReadingExtras = true
+            } else if isCall, let match = line.firstMatch(of: /^\[\d+\] "(.*)" -> /) {
+                actions.append(match.1.lowercased())
             } else if line.hasPrefix("fullscreenIntent="), line != "fullscreenIntent=null" {
                 hasFullScreen = true
             } else if key == nil, line.hasPrefix("key=") {
@@ -64,11 +67,16 @@ enum NotificationParser {
             }
         }
 
-        /// Every app keeps a notification during a call as well. Only a ringing call wants the
-        /// whole screen, and Android 12 can also say so itself: call type 1 is incoming.
+        /// The button that takes a call, in English and Bangla.
+        private static let answers = ["answer", "accept", "উত্তর", "গ্রহণ", "ধরুন"]
+
+        /// Every app keeps a notification during a call as well. Only a ringing call has a button to
+        /// answer it. Messenger stops asking for the whole screen while it is still ringing, so that
+        /// sign is only used when the buttons say nothing. Call type 1 is Android's own "incoming".
         private var isRinging: Bool {
             guard isCall else { return false }
             if let type = values["android.callType"] { return type == "Integer (1)" }
+            if actions.contains(where: { action in Self.answers.contains { action.contains($0) } }) { return true }
             return hasFullScreen || flags & Self.highPriority != 0
         }
 

@@ -14,7 +14,7 @@ private func output(_ text: String, error: String = "", code: Int32 = 0) -> Proc
 }
 
 struct NotificationParserTests {
-    private func record(_ name: String, importance: Int = 3, flags: String = "0x0", category: String = "", fullScreen: String = "null", extras: String) -> String {
+    private func record(_ name: String, importance: Int = 3, flags: String = "0x0", category: String = "", fullScreen: String = "null", actions: [String] = [], extras: String) -> String {
         """
             NotificationRecord(0x05: pkg=com.example.\(name) user=UserHandle{0} id=1 tag=t importance=\(importance) key=0|\(name): Notification(channel=x color=0x0 \(category)vis=PRIVATE))
               uid=2000 userId=0
@@ -22,6 +22,9 @@ struct NotificationParserTests {
               key=0|\(name)
               notification=
                     fullscreenIntent=\(fullScreen)
+                    actions={
+\(actions.enumerated().map { "                        [\($0)] \"\($1)\" -> PendingIntent{1: x}" }.joined(separator: "\n"))
+                      }
                     extras={
         \(extras)
                     }
@@ -53,16 +56,17 @@ struct NotificationParserTests {
 
     @Test func findsRingingCalls() {
         let extras = "                android.title=String (Rahim)"
-        func isCall(flags: String, fullScreen: String = "null", type: Int? = nil) -> Bool? {
+        func isCall(flags: String, fullScreen: String = "null", type: Int? = nil, actions: [String] = []) -> Bool? {
             NotificationParser.parse(record(
-                "chat", flags: flags, category: "category=call actions=2 ", fullScreen: fullScreen,
+                "chat", flags: flags, category: "category=call actions=2 ", fullScreen: fullScreen, actions: actions,
                 extras: extras + (type.map { "\n                android.callType=Integer (\($0))" } ?? ""))).first?.isIncomingCall
         }
         #expect(isCall(flags: "0xc6") == true, "Messenger")
         #expect(isCall(flags: "0x2c2") == true, "WhatsApp, which also marks it as a group")
         #expect(isCall(flags: "0x2", fullScreen: "PendingIntent{1: x}") == true)
         #expect(isCall(flags: "0x2", type: 1) == true)
-        #expect(isCall(flags: "0x46") == nil, "The call was answered")
+        #expect(isCall(flags: "0x46", actions: ["Decline", "Answer"]) == true, "Messenger, half a second later")
+        #expect(isCall(flags: "0x46", actions: ["End call"]) == nil, "The call was answered")
         #expect(isCall(flags: "0x82", type: 2) == nil, "The call was answered")
     }
 
