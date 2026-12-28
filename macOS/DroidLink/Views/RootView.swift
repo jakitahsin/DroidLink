@@ -7,8 +7,11 @@ enum AppSection: Hashable {
 struct RootView: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(DevicesViewModel.self) private var devices
+    @Environment(NotificationsViewModel.self) private var notifications
+    @Environment(\.openWindow) private var openWindow
     @Binding var section: AppSection?
     @Binding var isConnecting: Bool
+    let services: AppServices
 
     var body: some View {
         NavigationSplitView {
@@ -30,6 +33,21 @@ struct RootView: View {
             }
         }
         .task { await devices.watchNearbyDevices() }
+        .task(id: settings.showsNotifications) {
+            guard settings.showsNotifications else { return }
+            await notifications.start()
+            while !Task.isCancelled {
+                if let adb = devices.installation {
+                    await notifications.check(devices.connectedSerials, using: adb)
+                }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+        .onAppear {
+            services.notificationCenter.onOpen = { serial in
+                openWindow(id: WindowID.mirror, value: serial)
+            }
+        }
         .onChange(of: settings.appearance, initial: true) { _, mode in
             // Set on the app so menus, sheets and alerts match the window.
             NSApplication.shared.appearance = mode.nsAppearance

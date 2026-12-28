@@ -1,0 +1,76 @@
+import Foundation
+
+/// Reads the output of `dumpsys notification --noredact`.
+enum NotificationParser {
+    static func parse(_ output: String) -> [PhoneNotification] {
+        var found: [PhoneNotification] = []
+        var record: Record?
+        for line in output.split(separator: "\n", omittingEmptySubsequences: false) {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("NotificationRecord(") {
+                add(record)
+                record = Record(header: text)
+            } else {
+                record?.read(text)
+            }
+        }
+        add(record)
+        return found
+
+        func add(_ record: Record?) {
+            if let notification = record?.notification { found.append(notification) }
+        }
+    }
+
+    private struct Record {
+        private static let ongoing = 0x2, groupSummary = 0x200
+
+        private var key: String?
+        private let package: String
+        private let importance: Int
+        private var flags = 0
+        private var isReadingExtras = false
+        private var field: String?
+        private var values: [String: String] = [:]
+
+        init?(header: String) {
+            guard let match = header.firstMatch(of: /pkg=(\S+) .*?importance=(-?\d+)/) else { return nil }
+            package = String(match.1)
+            importance = Int(match.2) ?? 0
+        }
+
+        mutating func read(_ line: String) {
+            if isReadingExtras {
+                if line == "}" {
+                    isReadingExtras = false
+                } else if let match = line.firstMatch(of: /^(android\.[A-Za-z.]+)=(.*)$/) {
+                    field = String(match.1)
+                    values[field!] = String(match.2)
+                } else if let field {
+                    // A message can continue on the next line.
+                    values[field]? += "\n" + line
+                }
+            } else if line == "extras={" {
+                isReadingExtras = true
+            } else if key == nil, line.hasPrefix("key=") {
+                key = String(line.dropFirst(4))
+            } else if line.hasPrefix("flags=0x"), flags == 0 {
+                flags = Int(line.dropFirst(8), radix: 16) ?? 0
+            }
+        }
+
+        var notification: PhoneNotification? {
+            // Music players, downloads and silent notifications would only be noise on the Mac.
+            guard let key, importance >= 3, flags & (Self.ongoing | Self.groupSummary) == 0 else { return nil }
+            let title = value("android.title"), text = value("android.text")
+            guard !title.isEmpty || !text.isEmpty else { return nil }
+            return PhoneNotification(key: key, package: package, title: title, text: text)
+        }
+
+        /// Values look like `String (Hello)` or `SpannableString (Hello)`.
+        private func value(_ name: String) -> String {
+            guard let raw = values[name], let match = raw.wholeMatch(of: /(?s)\w*String \((.*)\)/) else { return "" }
+            return String(match.1)
+        }
+    }
+}

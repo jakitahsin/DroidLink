@@ -33,7 +33,15 @@ final class DevicesViewModel {
     @ObservationIgnored private let nearbyFinder: any NearbyDeviceFinding
     @ObservationIgnored private let connection: any DeviceConnecting
     @ObservationIgnored private let customADBPath: @MainActor () -> String?
+    @ObservationIgnored private let reconnects: @MainActor () -> Bool
+    @ObservationIgnored private let defaults: UserDefaults
+    /// Phones the user connected before, by serial number.
+    @ObservationIgnored private var remembered: Set<String> {
+        didSet { defaults.set(remembered.sorted(), forKey: Self.rememberedKey) }
+    }
+    @ObservationIgnored private var nextAttempt: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var refreshAgain = false
+    private static let rememberedKey = "rememberedPhones"
     /// Counts full refreshes, so a background update can tell that its answer is out of date.
     @ObservationIgnored private var refreshCount = 0
 
@@ -42,14 +50,21 @@ final class DevicesViewModel {
         discovery: any DeviceDiscovering,
         nearbyFinder: any NearbyDeviceFinding,
         connection: any DeviceConnecting,
-        customADBPath: @escaping @MainActor () -> String?
+        customADBPath: @escaping @MainActor () -> String?,
+        reconnects: @escaping @MainActor () -> Bool = { false },
+        defaults: UserDefaults = .standard
     ) {
         self.locator = locator
         self.discovery = discovery
         self.nearbyFinder = nearbyFinder
         self.connection = connection
         self.customADBPath = customADBPath
+        self.reconnects = reconnects
+        self.defaults = defaults
+        remembered = Set(defaults.stringArray(forKey: Self.rememberedKey) ?? [])
     }
+
+    var connectedSerials: [String] { devices.filter { $0.state == .connected }.map(\.serial) }
 
     /// Phones found on Wi-Fi that are not connected.
     var nearby: [NearbyDevice] {
@@ -92,6 +107,7 @@ final class DevicesViewModel {
             case .found(let phones):
                 found = phones
                 isLocalNetworkBlocked = false
+                await reconnectRememberedPhones()
             case .blocked:
                 found = []
                 isLocalNetworkBlocked = true
@@ -107,6 +123,27 @@ final class DevicesViewModel {
         // Something newer happened while waiting, so this answer is out of date.
         guard startedAt == refreshCount, !isRefreshing, busySerials.isEmpty, !Task.isCancelled else { return }
         apply(result)
+        await reconnectRememberedPhones()
+    }
+
+    /// Connects phones that were connected before and are visible again. Disconnecting a phone
+    /// by hand forgets it, so it stays disconnected.
+    func reconnectRememberedPhones() async {
+        guard let installation, reconnects() else { return }
+        for device in devices where device.state == .connected && !busySerials.contains(device.serial) {
+            guard let phone = found.first(where: { $0.isSamePhone(as: device) }) else { continue }
+            // Assign only real changes, because every assignment is saved.
+            if !remembered.contains(phone.serialNumber) { remembered.insert(phone.serialNumber) }
+        }
+        for phone in nearby where remembered.contains(phone.serialNumber) {
+            let now = ContinuousClock.now
+            guard now >= nextAttempt[phone.serialNumber] ?? now, busySerials.insert(phone.id).inserted else { continue }
+            nextAttempt[phone.serialNumber] = now + .seconds(15)
+            // A failure stays silent: nobody asked for this, and it is tried again.
+            let connected: Void? = try? await connection.connect(to: phone.address, using: installation)
+            busySerials.remove(phone.id)
+            if connected != nil { await refresh() }
+        }
     }
 
     func connect(_ nearbyDevice: NearbyDevice) async {
@@ -135,6 +172,9 @@ final class DevicesViewModel {
     }
 
     func disconnect(_ device: AndroidDevice) async {
+        if let phone = found.first(where: { $0.isSamePhone(as: device) }) {
+            remembered.remove(phone.serialNumber)
+        }
         await perform(id: device.serial) { service, adb in
             try await service.disconnect(serial: device.serial, using: adb)
         }

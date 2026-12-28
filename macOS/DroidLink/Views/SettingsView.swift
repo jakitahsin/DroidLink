@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(SettingsViewModel.self) private var settings
     @Environment(DevicesViewModel.self) private var devices
+    @Environment(NotificationsViewModel.self) private var notifications
     @State private var isChoosingADB = false
 
     var body: some View {
@@ -14,6 +15,33 @@ struct SettingsView: View {
                 Picker("Theme", selection: $settings.appearance) {
                     ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
                 }
+            }
+
+            Section {
+                Picker("Picture quality", selection: $settings.mirroring.quality) {
+                    ForEach(MirroringQuality.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Play the phone's sound on this Mac", isOn: $settings.mirroring.playsSound)
+                Toggle("Turn off the phone's screen while mirroring", isOn: $settings.mirroring.turnsScreenOff)
+                Toggle("Lock the phone when mirroring ends", isOn: $settings.mirroring.locksWhenDone)
+            } header: {
+                Text("Mirroring")
+            } footer: {
+                Text("Changes apply the next time you start mirroring.")
+            }
+
+            Section {
+                Toggle("Reconnect automatically", isOn: $settings.reconnects)
+                Toggle("Copy the phone's clipboard to this Mac", isOn: $settings.mirroring.sharesClipboard)
+                Toggle("Show phone notifications on this Mac", isOn: $settings.showsNotifications)
+                if settings.showsNotifications, notifications.isBlocked {
+                    Text("macOS is blocking these. Allow DroidLink in System Settings → Notifications.")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Phone and Mac")
+            } footer: {
+                Text("The clipboard is copied while mirroring. Notifications arrive while the DroidLink window is open.")
             }
 
             Section {

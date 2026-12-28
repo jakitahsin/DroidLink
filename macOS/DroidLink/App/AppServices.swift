@@ -1,0 +1,39 @@
+import Foundation
+
+/// Creates every service once and hands them to the view models.
+@MainActor
+final class AppServices {
+    let settings: SettingsViewModel
+    let devices: DevicesViewModel
+    let notifications: NotificationsViewModel
+    let notificationCenter = MacNotificationCenter()
+    private let runner = ProcessRunner()
+
+    init() {
+        let settings = SettingsViewModel()
+        self.settings = settings
+        devices = DevicesViewModel(
+            locator: ADBLocator(runner: runner),
+            discovery: DeviceDiscoveryService(runner: runner),
+            nearbyFinder: NearbyDeviceBrowser(),
+            connection: DeviceConnectionService(runner: runner),
+            customADBPath: { settings.customADBPath },
+            reconnects: { settings.reconnects })
+        notifications = NotificationsViewModel(
+            reader: PhoneNotificationService(runner: runner), center: notificationCenter)
+    }
+
+    func makeMirroring(serial: String) -> MirroringViewModel {
+        MirroringViewModel(
+            serial: serial,
+            server: ScrcpyServer(runner: runner),
+            phones: PhoneIdentityService(runner: runner),
+            adb: { [devices] in devices.installation },
+            options: { [settings] in settings.mirroring },
+            reconnects: { [settings] in settings.reconnects })
+    }
+
+    func makeFiles() -> FilesViewModel {
+        FilesViewModel(service: FileTransferService(runner: runner), adb: { [devices] in devices.installation })
+    }
+}

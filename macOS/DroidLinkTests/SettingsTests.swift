@@ -23,16 +23,38 @@ struct SettingsTests {
         #expect(SettingsViewModel(defaults: defaults).customADBPath == nil)
     }
 
-    @Test func loadingDoesNotSave() throws {
+    @Test func remembersMirroringChoices() throws {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        // Registered values are readable but not saved, like values passed at launch.
-        defaults.register(defaults: ["customADBPath": "/temporary/adb", "appearance": "light"])
+        let first = SettingsViewModel(defaults: defaults)
+        #expect(first.mirroring == MirroringOptions())
+        #expect(first.reconnects)
+        #expect(!first.showsNotifications)
+        first.mirroring = MirroringOptions(
+            quality: .high, playsSound: false, sharesClipboard: false, turnsScreenOff: true, locksWhenDone: true)
+        first.reconnects = false
+        let second = SettingsViewModel(defaults: defaults)
+        #expect(second.mirroring == first.mirroring)
+        #expect(!second.reconnects)
+    }
 
-        let settings = SettingsViewModel(defaults: defaults)
+    @Test func loadingDoesNotSave() throws {
+        let stored = try #require(UserDefaults(suiteName: suite))
+        defer { stored.removePersistentDomain(forName: suite) }
+        stored.set("/temporary/adb", forKey: "customADBPath")
+        stored.set("light", forKey: "appearance")
+
+        let recorder = try #require(RecordingDefaults(suiteName: suite))
+        let settings = SettingsViewModel(defaults: recorder)
         #expect(settings.customADBPath == "/temporary/adb")
         #expect(settings.appearance == .light)
-        let saved = defaults.persistentDomain(forName: suite) ?? [:]
-        #expect(saved.isEmpty)
+        #expect(recorder.savedKeys.isEmpty)
     }
+}
+
+private final class RecordingDefaults: UserDefaults {
+    var savedKeys: [String] = []
+
+    override func set(_ value: Any?, forKey key: String) { savedKeys.append(key) }
+    override func set(_ value: Bool, forKey key: String) { savedKeys.append(key) }
 }

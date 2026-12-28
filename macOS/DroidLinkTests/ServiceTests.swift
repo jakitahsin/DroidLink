@@ -210,4 +210,57 @@ struct DevicesViewModelTests {
         #expect(subject.actionError == "no route")
         #expect(subject.busySerials.isEmpty)
     }
+
+    /// A phone that can be connected and disconnected.
+    @MainActor
+    private final class FakePhone: ADBLocating, DeviceDiscovering, NearbyDeviceFinding, DeviceConnecting {
+        let nearby: NearbyDevice
+        var isConnected = false
+        var connections = 0
+        init(_ nearby: NearbyDevice) { self.nearby = nearby }
+
+        func locate(customPath: String?) async throws -> ADBInstallation { adb }
+        func devices(using adb: ADBInstallation) async throws -> [AndroidDevice] {
+            isConnected ? [AndroidDevice(serial: nearby.address.description, state: .connected)] : []
+        }
+        func updates() -> AsyncStream<NearbyUpdate> {
+            AsyncStream { $0.yield(.found([nearby])); $0.finish() }
+        }
+        func connect(to address: DeviceAddress, using adb: ADBInstallation) async throws {
+            isConnected = true
+            connections += 1
+        }
+        func disconnect(serial: String, using adb: ADBInstallation) async throws { isConnected = false }
+    }
+
+    @Test func reconnectsKnownPhonesUntilDisconnectedByHand() async throws {
+        let suite = "DroidLinkTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let phone = FakePhone(NearbyDevice(serviceName: "adb-A1-x", address: try DeviceAddress("192.168.1.20:5555")))
+        func makeModel() -> DevicesViewModel {
+            DevicesViewModel(
+                locator: phone, discovery: phone, nearbyFinder: phone, connection: phone,
+                customADBPath: { nil }, reconnects: { true }, defaults: defaults)
+        }
+
+        let first = makeModel()
+        await first.refresh()
+        await first.watchNearbyDevices()
+        #expect(phone.connections == 0, "An unknown phone is never connected without asking")
+        await first.connect(phone.nearby)
+        await first.updateInBackground()
+        #expect(phone.connections == 1)
+
+        phone.isConnected = false
+        let second = makeModel()
+        await second.refresh()
+        await second.watchNearbyDevices()
+        #expect(phone.connections == 2, "A known phone is connected again, also after a restart")
+        #expect(second.connectedSerials == ["192.168.1.20:5555"])
+
+        await second.disconnect(try #require(second.devices.first))
+        await second.updateInBackground()
+        #expect(phone.connections == 2, "Disconnecting by hand is respected")
+    }
 }

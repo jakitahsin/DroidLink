@@ -212,7 +212,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-			INFOPLIST_KEY_CFBundleDisplayName = DroidLink;
+				INFOPLIST_KEY_CFBundleDisplayName = DroidLink;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "DroidLink connects to your Android phone over your Wi-Fi network.";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -237,7 +237,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-			INFOPLIST_KEY_CFBundleDisplayName = DroidLink;
+				INFOPLIST_KEY_CFBundleDisplayName = DroidLink;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "DroidLink connects to your Android phone over your Wi-Fi network.";
 				LD_RUNPATH_SEARCH_PATHS = (

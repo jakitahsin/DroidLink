@@ -1,0 +1,126 @@
+import Foundation
+
+enum ScrcpyServerError: LocalizedError, Equatable {
+    case missingFile
+    case didNotStart(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingFile: "A part of DroidLink is missing. Install the app again."
+        case .didNotStart(let reason): "The phone did not start mirroring. \(reason)"
+        }
+    }
+}
+
+protocol MirroringStarting: Sendable {
+    func start(serial: String, options: MirroringOptions, using adb: ADBInstallation) async throws -> ScrcpyConnection
+}
+
+/// The open streams of one running server.
+struct ScrcpyConnection: Sendable {
+    let video: SocketStream
+    let audio: SocketStream?
+    let control: SocketStream
+    let process: BackgroundProcess
+
+    /// The server stops by itself and cleans up on the phone when its streams close.
+    func close() {
+        video.close()
+        audio?.close()
+        control.close()
+    }
+}
+
+/// Copies scrcpy's server to the phone, starts it and connects to it.
+struct ScrcpyServer: MirroringStarting {
+    /// The server refuses to run when this does not match the bundled file.
+    static let version = "5.2"
+    private static let phonePath = "/data/local/tmp/droidlink-server.jar"
+
+    let runner: any ProcessRunning
+    var file = Bundle.main.url(forResource: "scrcpy-server", withExtension: nil)
+
+    func start(serial: String, options: MirroringOptions, using adb: ADBInstallation) async throws -> ScrcpyConnection {
+        guard let file else { throw ScrcpyServerError.missingFile }
+        // Separates this session from others on the same phone.
+        let id = String(format: "%08x", UInt32.random(in: 1...0x7FFF_FFFF))
+
+        _ = try await run(["push", file.path(percentEncoded: false), Self.phonePath], serial, adb, timeout: .seconds(60))
+        // Port 0 lets ADB choose a free port. ADB listens on this Mac only.
+        let answer = try await run(["forward", "tcp:0", "localabstract:scrcpy_\(id)"], serial, adb)
+        guard let port = UInt16(answer.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw ScrcpyServerError.didNotStart(answer)
+        }
+
+        let result: Result<ScrcpyConnection, any Error>
+        do {
+            let process = try BackgroundProcess(adb.executable, arguments: Self.arguments(serial: serial, id: id, options: options))
+            result = .success(try await connect(to: port, process: process, withSound: options.playsSound))
+        } catch {
+            result = .failure(error)
+        }
+        // Open streams keep working without the tunnel, so it is removed at once and can never
+        // be left behind. The separate task also runs when this one was cancelled.
+        await Task { _ = try? await run(["forward", "--remove", "tcp:\(port)"], serial, adb) }.value
+        return try result.get()
+    }
+
+    static func arguments(serial: String, id: String, options: MirroringOptions) -> [String] {
+        ["-s", serial, "shell", "CLASSPATH=\(phonePath)", "app_process", "/",
+         "com.genymobile.scrcpy.Server", version, "scid=\(id)"] + options.serverArguments
+    }
+
+    private func connect(to port: UInt16, process: BackgroundProcess, withSound: Bool) async throws -> ScrcpyConnection {
+        var opened: [SocketStream] = []
+        do {
+            let video = try await openFirstStream(port: port, process: process)
+            opened.append(video)
+            // The server expects its streams in exactly this order.
+            var audio: SocketStream?
+            if withSound {
+                audio = try await SocketStream.open(port: port)
+                opened.append(audio!)
+            }
+            let control = try await SocketStream.open(port: port)
+            opened.append(control)
+            return ScrcpyConnection(video: video, audio: audio, control: control, process: process)
+        } catch {
+            opened.forEach { $0.close() }
+            process.stop()
+            throw error
+        }
+    }
+
+    /// ADB accepts connections before the server is ready, then closes them. The server's
+    /// first byte is what proves that it is really there.
+    private func openFirstStream(port: UInt16, process: BackgroundProcess) async throws -> SocketStream {
+        let deadline = ContinuousClock.now + .seconds(15)
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            guard process.isRunning else {
+                throw ScrcpyServerError.didNotStart(Self.reason(in: process.output))
+            }
+            let stream = try await SocketStream.open(port: port)
+            do {
+                _ = try await stream.read(1)
+                return stream
+            } catch {
+                stream.close()
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        throw ScrcpyServerError.didNotStart("It took too long to answer.")
+    }
+
+    static func reason(in log: String) -> String {
+        let lines = log.split(whereSeparator: \.isNewline)
+        let line = lines.first { $0.contains("ERROR") } ?? lines.last
+        return line.map(String.init) ?? "It stopped without an explanation."
+    }
+
+    private func run(_ arguments: [String], _ serial: String, _ adb: ADBInstallation, timeout: Duration = .seconds(10)) async throws -> String {
+        let output = try await runner.run(adb.executable, arguments: ["-s", serial] + arguments, timeout: timeout)
+        guard output.exitCode == 0 else { throw ADBCommandError(output) }
+        return output.standardOutput
+    }
+}

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DeviceCardView: View {
     @Environment(DevicesViewModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     let device: AndroidDevice
 
     private var isBusy: Bool { model.busySerials.contains(device.serial) }
@@ -44,6 +45,11 @@ struct DeviceCardView: View {
 
     @ViewBuilder private var actions: some View {
         if isBusy { ProgressView().controlSize(.small) }
+        if device.state == .connected {
+            Button("Mirror Screen") { openWindow(id: WindowID.mirror, value: device.serial) }
+                .buttonStyle(.borderedProminent)
+                .disabled(isBusy)
+        }
         if device.transport == .wireless {
             if device.state == .offline, device.address != nil {
                 Button("Connect") { Task { await model.reconnect(device) } }

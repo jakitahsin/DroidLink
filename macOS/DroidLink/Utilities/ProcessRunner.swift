@@ -3,8 +3,16 @@ import Synchronization
 
 struct ProcessOutput: Equatable, Sendable {
     let exitCode: Int32
-    let standardOutput: String
+    let data: Data
     let standardError: String
+
+    var standardOutput: String { String(decoding: data, as: UTF8.self) }
+}
+
+extension ProcessOutput {
+    init(exitCode: Int32, standardOutput: String, standardError: String) {
+        self.init(exitCode: exitCode, data: Data(standardOutput.utf8), standardError: standardError)
+    }
 }
 
 enum ProcessRunnerError: LocalizedError, Equatable {
@@ -73,7 +81,7 @@ struct ProcessRunner: ProcessRunning {
 
         return ProcessOutput(
             exitCode: exitCode,
-            standardOutput: String(decoding: try Data(contentsOf: outputFile), as: UTF8.self),
+            data: try Data(contentsOf: outputFile),
             standardError: String(decoding: try Data(contentsOf: errorFile), as: UTF8.self)
         )
     }
