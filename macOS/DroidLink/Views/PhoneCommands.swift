@@ -36,3 +36,24 @@ struct PhoneCommands: Commands {
         }
     }
 }
+
+struct DeviceCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+    let devices: DevicesViewModel
+    let connect: () -> Void
+
+    var body: some Commands {
+        CommandMenu("Device") {
+            Button("Refresh Devices") { Task { await devices.refresh() } }
+                .keyboardShortcut("r")
+            Button("Connect Device…", action: connect)
+                .keyboardShortcut("k")
+                .disabled(devices.installation == nil)
+            let connected = devices.devices.filter { $0.state == .connected }
+            if !connected.isEmpty { Divider() }
+            ForEach(connected) { device in
+                Button("Mirror \(device.displayName)") { openWindow(id: WindowID.mirror, value: device.serial) }
+            }
+        }
+    }
+}

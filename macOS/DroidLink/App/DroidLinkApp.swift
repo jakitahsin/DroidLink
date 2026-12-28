@@ -26,15 +26,9 @@ struct DroidLinkApp: App {
                     .keyboardShortcut(",")
                     .disabled(isConnecting)
             }
-            CommandMenu("Device") {
-                Button("Refresh Devices") { Task { await services.devices.refresh() } }
-                    .keyboardShortcut("r")
-                Button("Connect Device…") {
-                    section = .dashboard
-                    isConnecting = true
-                }
-                .keyboardShortcut("k")
-                .disabled(services.devices.installation == nil)
+            DeviceCommands(devices: services.devices) {
+                section = .dashboard
+                isConnecting = true
             }
             PhoneCommands()
         }

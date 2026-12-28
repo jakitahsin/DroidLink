@@ -1,0 +1,45 @@
+# Using DroidLink
+
+## Connect
+1. On the phone, turn on **Settings → System → Developer options → Wireless debugging**. Use the same Wi-Fi network as the Mac.
+2. Open DroidLink. The phone appears under **Available on Wi-Fi**. Click **Connect**.
+3. If the phone asks **Allow USB debugging?**, tap **Allow**.
+
+After the first time, DroidLink connects to this phone by itself.
+
+## Mirror
+Click **Mirror Screen**. Close the window to stop.
+
+| On the Mac | On the phone |
+|---|---|
+| Click, or click and drag | Tap, or swipe |
+| Two-finger scroll, or mouse wheel | Scroll |
+| Pinch on the trackpad | Zoom |
+| Right-click, or Esc | Back |
+| Type | Types in the selected field |
+
+| Shortcut | Action |
+|---|---|
+| ⌘1 / ⌘2 / ⌘[ | Home / App Switcher / Back |
+| ⌘3 | Show notifications |
+| ⌘C / ⌘X / ⌘V / ⌘A | Copy / cut / paste / select all on the phone |
+| ⌘↑ / ⌘↓ | Volume |
+| ⇧⌘M | Mute on this Mac |
+| ⌘S | Screenshot, saved in the Mac's Downloads |
+| ⇧⌘R | Rotate |
+| ⌘L | Lock or wake |
+
+## Files
+- **Mac to phone:** drag files onto the mirroring window. They go to the phone's Downloads.
+- **Phone to Mac:** click the folder button, select files, then **Save to Mac**. They go to the Mac's Downloads.
+
+## Notifications
+Turn on **Settings → Show phone notifications on this Mac**, then click **Allow** when macOS asks. Message text becomes visible on the Mac. Click a notification to open the phone's screen.
+
+## If something goes wrong
+| Problem | Try |
+|---|---|
+| The phone does not appear | Turn Wireless debugging off and on, and check that both use the same Wi-Fi |
+| The picture stutters | Settings → Picture quality → Low |
+| One app is black | That app blocks screen capture. This is normal |
+| No sound | Check Mute in the Phone menu. Sound needs Android 11 or later |

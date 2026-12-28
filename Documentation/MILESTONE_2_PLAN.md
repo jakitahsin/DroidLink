@@ -1,6 +1,6 @@
 # Milestone 2 plan: live screen mirroring
 
-Status: proposed 2026-12-28. Not approved, and no mirroring code has been written.
+Status: approved and built 2026-12-28, together with the later milestones. Kept as a record; `ARCHITECTURE.md` describes the result.
 
 ## Goal
 Click **Mirror Screen** on a connected phone and see its live screen in a DroidLink window.

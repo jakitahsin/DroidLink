@@ -1,12 +1,12 @@
 # DroidLink for macOS: architecture
 
-Milestone 1: app foundation and ADB device discovery. Screen mirroring is not included.
+A native SwiftUI app that finds, mirrors and controls Android phones.
 
 Open `macOS/DroidLink.xcodeproj` in Xcode. Press ⌘R to run and ⌘U to test.
-Requires macOS 15 or later on Apple silicon. There are no third-party dependencies.
+Requires macOS 15 or later on Apple silicon. The only third-party part is scrcpy's server, which runs on the phone.
 
 ## Layers
-Views → ViewModels → Services / Connection → ProcessRunner → `adb`
+Views → ViewModels → Services / Connection / Mirroring → ProcessRunner → `adb`
 
 | Folder | Responsibility |
 |---|---|
@@ -14,9 +14,21 @@ Views → ViewModels → Services / Connection → ProcessRunner → `adb`
 | `Views` | Draws state and forwards actions |
 | `ViewModels` | Screen state, on the main actor |
 | `Models` | Plain data types |
-| `Services` | Finds ADB (`ADBLocator`), lists devices (`DeviceDiscoveryService`) and finds phones on Wi-Fi (`NearbyDeviceBrowser`) |
-| `Connection` | Validates addresses; runs `adb connect` and `adb disconnect` |
+| `Services` | Finds ADB and phones, copies files, reads notifications, recognises a phone after it reconnects |
+| `Connection` | Connects phones; starts scrcpy's server (`ScrcpyServer`) and talks to it (`SocketStream`) |
+| `Mirroring` | One mirroring session: video, sound and control messages |
+| `Resources` | The bundled server and its license |
 | `Utilities` | Starts processes and parses ADB output |
+
+## How mirroring works
+1. `adb push` copies the server to the phone. `adb forward` opens a tunnel that listens on this Mac only.
+2. `adb shell` starts the server. DroidLink opens three streams in a fixed order: video, sound, control.
+3. The tunnel is removed at once. Open streams keep working, so no tunnel can be left behind.
+4. `H264SampleBuilder` prepares each frame, and Apple's `AVSampleBufferVideoRenderer` decodes and shows it.
+5. Mouse and keyboard input is encoded by `ControlMessage` and sent back.
+6. Closing the window closes the streams. The server then stops and deletes its own file.
+
+No root access is needed, and no app is installed on the phone.
 
 ## Decisions
 - **No shell.** `ProcessRunner` passes an executable and separate arguments. Addresses are validated first and cannot begin with `-`.
@@ -29,7 +41,30 @@ Views → ViewModels → Services / Connection → ProcessRunner → `adb`
 - **A custom ADB path is never silently replaced.** If it stops working, the app says so.
 - **`adb connect` output is checked.** ADB can exit with 0 even when the connection fails.
 
+- **The server version is fixed at 5.2.** scrcpy can change its protocol in any release. To upgrade, replace the file, change `ScrcpyServer.version`, compare the protocol, and run the live tests.
+- **Every session has its own server file on the phone,** because an ending session deletes its file while the next one may be starting.
+- **Sound is sent uncompressed** (about 1.5 Mbit/s). This avoids decoding delay. Sound that would lag by more than 0.2 seconds is dropped.
+- **Text outside the basic keyboard is pasted.** Android can only type characters on its built-in keyboard, so Bangla and emoji go through the phone's clipboard.
+- **The clipboard echo is ignored.** scrcpy can report text back that DroidLink just sent, which would replace the Mac's clipboard.
+- **File names never reach the phone's shell.** `adb push` and `adb pull` send them as data, and only fixed folders can be listed. Existing files are never replaced.
+- **Notifications are read every 4 seconds** from Android's notification service. Silent and ongoing ones are skipped.
+- **Only phones the user connected before are reconnected.** Disconnecting by hand forgets a phone.
+
+## Tests
+⌘U runs the normal tests. Live tests need a phone or emulator:
+
+```
+TEST_RUNNER_DROIDLINK_TEST_DEVICE=<serial> xcodebuild -project macOS/DroidLink.xcodeproj -scheme DroidLink test
+```
+
+They open Settings, rotate the screen, play a ringtone and post a test notification. `TEST_RUNNER_DROIDLINK_ENDURANCE=600` adds a 10-minute run, and `TEST_RUNNER_DROIDLINK_PICTURES=<folder>` saves pictures of the windows.
+
 ## Current limits
+- Apps that block screenshots, such as banking apps, appear black. Android enforces this, and DroidLink does not bypass it.
+- Sound needs Android 11 or later.
+- Automatic reconnection and notifications need the main DroidLink window to stay open.
+- Notifications cannot be answered or dismissed from the Mac, and app names are taken from package names.
+- App files (`.apk`) are copied, not installed.
 - Pairing is done in Terminal: see `PIXEL3_CONNECTION_TEST.md`.
 - A phone found on Wi-Fi shows its serial number until it connects, because its model is not announced.
 - One phone can appear twice if ADB lists it by both address and service name.
