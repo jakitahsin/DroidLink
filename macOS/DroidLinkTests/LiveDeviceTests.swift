@@ -261,8 +261,9 @@ struct LiveDeviceTests {
     @Test(.timeLimit(.minutes(1))) @MainActor func recoversWhenTheServerStops() async throws {
         let adb = try await ADBLocator(runner: runner).locate(customPath: nil)
         let model = MirroringViewModel(
-            serial: serial, server: ScrcpyServer(runner: runner), phones: PhoneIdentityService(runner: runner),
-            adb: { adb }, options: { MirroringOptions(quality: .low) }, reconnects: { true }, retryDelay: .milliseconds(500))
+            serial: serial, server: ScrcpyServer(runner: runner),
+            phones: LongAwayPhone(phones: PhoneIdentityService(runner: runner)),
+            adb: { adb }, options: { MirroringOptions(quality: .low) }, reconnects: { true }, retryDelay: .milliseconds(10))
         let task = Task { await model.run() }
         while model.phase == .starting { try await Task.sleep(for: .milliseconds(20)) }
         try #require(model.phase == .streaming)
@@ -330,5 +331,20 @@ struct LiveDeviceTests {
             }
         }
         return result == KERN_SUCCESS ? Int(info.phys_footprint) / 1_048_576 : 0
+    }
+}
+
+/// Seems to be away for more checks than there are retries.
+private final class LongAwayPhone: PhoneIdentifying {
+    let phones: PhoneIdentityService
+    private let checks = Mutex(0)
+    init(phones: PhoneIdentityService) { self.phones = phones }
+
+    func hardwareID(of serial: String, using adb: ADBInstallation) async -> String? {
+        await phones.hardwareID(of: serial, using: adb)
+    }
+    func serial(ofPhone id: String, preferring serial: String, using adb: ADBInstallation) async -> String? {
+        guard checks.withLock({ $0 += 1; return $0 }) > 100 else { return nil }
+        return await phones.serial(ofPhone: id, preferring: serial, using: adb)
     }
 }

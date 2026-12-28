@@ -8,12 +8,13 @@ struct MirrorView: View {
     @State private var attempt = 0
     @State private var isShowingFiles = false
     @State private var isDropTarget = false
-    private let name: String
+    /// Kept from the start, because the phone leaves the list while it is away.
+    @State private var name: String
 
     init(serial: String, services: AppServices) {
         _model = State(initialValue: services.makeMirroring(serial: serial))
         _files = State(initialValue: services.makeFiles())
-        name = services.devices.devices.first { $0.serial == serial }?.displayName ?? "Phone"
+        _name = State(initialValue: services.devices.devices.first { $0.serial == serial }?.displayName ?? "Phone")
     }
 
     var body: some View {
@@ -74,7 +75,7 @@ struct MirrorView: View {
             VStack(spacing: 12) {
                 ProgressView()
                 Text("Connection lost. Trying again…")
-                Text("Keep the phone on the same Wi-Fi network with Wireless debugging on.")
+                Text("Android turns Wireless debugging off when the Wi-Fi changes. Turn it on again in the phone's Developer options.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

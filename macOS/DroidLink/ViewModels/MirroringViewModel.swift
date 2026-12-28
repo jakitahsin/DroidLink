@@ -88,17 +88,29 @@ final class MirroringViewModel {
                 }
                 retries += 1
                 phase = .reconnecting
-                try? await Task.sleep(for: retryDelay)
-                if let adb = adb(), let hardwareID,
-                   let found = await phones.serial(ofPhone: hardwareID, preferring: serial, using: adb) {
-                    serial = found
-                }
+                repeat { try? await Task.sleep(for: retryDelay) } while await isPhoneAway() && !Task.isCancelled
             }
         }
     }
 
+    /// A phone can be away for as long as it likes. Only failures of a phone that is there count
+    /// towards the limit.
+    private func isPhoneAway() async -> Bool {
+        guard hardwareID != nil, reconnects() else { return false }
+        return await !findPhone()
+    }
+
+    /// Finds the phone again, because it has another serial after Wireless debugging was off.
+    @discardableResult private func findPhone() async -> Bool {
+        guard let adb = adb(), let hardwareID,
+              let found = await phones.serial(ofPhone: hardwareID, preferring: serial, using: adb) else { return false }
+        serial = found
+        return true
+    }
+
     private func mirrorOnce() async throws {
         guard let adb = adb() else { throw ADBLocatorError.notInstalled }
+        await findPhone()
         let options = options()
         if hardwareID == nil { hardwareID = await phones.hardwareID(of: serial, using: adb) }
         let connection = try await server.start(serial: serial, options: options, using: adb)

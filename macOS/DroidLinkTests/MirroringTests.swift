@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import Foundation
+import Synchronization
 import Testing
 @testable import DroidLink
 
@@ -112,6 +113,16 @@ struct PhoneInputTests {
         #expect(model.phase == .failed(ScrcpyServerError.missingFile.localizedDescription))
     }
 
+    @Test func tryingAgainFindsThePhoneOnItsNewPort() async {
+        let server = RecordingServer()
+        let model = MirroringViewModel(
+            serial: "old", server: server, phones: MovedPhone(), adb: { adb },
+            options: { MirroringOptions() }, reconnects: { true }, retryDelay: .zero)
+        await model.run()
+        await model.run()
+        #expect(server.serials.withLock { $0 } == ["old", "new"])
+    }
+
     private func makeMirroring(server: any MirroringStarting) -> MirroringViewModel {
         MirroringViewModel(
             serial: "A", server: server, phones: NoPhones(), adb: { adb },
@@ -123,6 +134,19 @@ private struct FailingServer: MirroringStarting {
     func start(serial: String, options: MirroringOptions, using adb: ADBInstallation) async throws -> ScrcpyConnection {
         throw ScrcpyServerError.missingFile
     }
+}
+
+private final class RecordingServer: MirroringStarting {
+    let serials = Mutex<[String]>([])
+    func start(serial: String, options: MirroringOptions, using adb: ADBInstallation) async throws -> ScrcpyConnection {
+        serials.withLock { $0.append(serial) }
+        throw ScrcpyServerError.missingFile
+    }
+}
+
+private struct MovedPhone: PhoneIdentifying {
+    func hardwareID(of serial: String, using adb: ADBInstallation) async -> String? { "phone" }
+    func serial(ofPhone id: String, preferring serial: String, using adb: ADBInstallation) async -> String? { "new" }
 }
 
 private struct NoPhones: PhoneIdentifying {
