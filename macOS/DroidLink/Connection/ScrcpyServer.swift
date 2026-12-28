@@ -16,6 +16,11 @@ protocol MirroringStarting: Sendable {
     func start(serial: String, options: MirroringOptions, using adb: ADBInstallation) async throws -> ScrcpyConnection
 }
 
+protocol ClipboardConnecting: Sendable {
+    /// Reports text copied on the phone. Always ends by throwing: a lost connection, or cancellation.
+    func watchClipboard(serial: String, using adb: ADBInstallation, onCopy: @escaping @Sendable (String) async -> Void) async throws
+}
+
 /// The open streams of one running server.
 struct ScrcpyConnection: Sendable {
     let video: SocketStream
@@ -44,6 +49,15 @@ struct ScrcpyServer: MirroringStarting {
     var file = Bundle.main.url(forResource: "scrcpy-server", withExtension: nil)
 
     func start(serial: String, options: MirroringOptions, using adb: ADBInstallation) async throws -> ScrcpyConnection {
+        try await launch(serial: serial, options: options.serverArguments, using: adb) { port, process in
+            try await connect(to: port, process: process, withSound: options.playsSound)
+        }
+    }
+
+    private func launch<Connection: Sendable>(
+        serial: String, options: [String], using adb: ADBInstallation,
+        connect: (UInt16, BackgroundProcess) async throws -> Connection
+    ) async throws -> Connection {
         guard let file else { throw ScrcpyServerError.missingFile }
         // Separates this session from others on the same phone.
         let id = String(format: "%08x", UInt32.random(in: 1...0x7FFF_FFFF))
@@ -55,10 +69,10 @@ struct ScrcpyServer: MirroringStarting {
             throw ScrcpyServerError.didNotStart(answer)
         }
 
-        let result: Result<ScrcpyConnection, any Error>
+        let result: Result<Connection, any Error>
         do {
             let process = try BackgroundProcess(adb.executable, arguments: Self.arguments(serial: serial, id: id, options: options))
-            result = .success(try await connect(to: port, process: process, withSound: options.playsSound))
+            result = .success(try await connect(port, process))
         } catch {
             result = .failure(error)
         }
@@ -79,9 +93,9 @@ struct ScrcpyServer: MirroringStarting {
                             "-ctime", "+60m", "-delete"], serial, adb)
     }
 
-    static func arguments(serial: String, id: String, options: MirroringOptions) -> [String] {
+    static func arguments(serial: String, id: String, options: [String]) -> [String] {
         ["-s", serial, "shell", "CLASSPATH=\(phonePath(id))", "app_process", "/",
-         "com.genymobile.scrcpy.Server", version, "scid=\(id)"] + options.serverArguments
+         "com.genymobile.scrcpy.Server", version, "scid=\(id)"] + options
     }
 
     private func connect(to port: UInt16, process: BackgroundProcess, withSound: Bool) async throws -> ScrcpyConnection {
@@ -136,5 +150,35 @@ struct ScrcpyServer: MirroringStarting {
         let output = try await runner.run(adb.executable, arguments: ["-s", serial] + arguments, timeout: timeout)
         guard output.exitCode == 0 else { throw ADBCommandError(output) }
         return output.standardOutput
+    }
+}
+
+extension ScrcpyServer: ClipboardConnecting {
+    /// Only the clipboard: no picture or sound, and the phone's screen stays as it is.
+    static let clipboardArguments = [
+        "tunnel_forward=true", "video=false", "audio=false", "clipboard_autosync=true", "power_on=false",
+    ]
+
+    func watchClipboard(
+        serial: String, using adb: ADBInstallation, onCopy: @escaping @Sendable (String) async -> Void
+    ) async throws {
+        let (stream, process) = try await launch(serial: serial, options: Self.clipboardArguments, using: adb) { port, process in
+            do {
+                return (try await openFirstStream(port: port, process: process), process)
+            } catch {
+                process.stop()
+                throw error
+            }
+        }
+        try await withTaskCancellationHandler {
+            defer { withExtendedLifetime(process) { stream.close() } }
+            _ = try await stream.read(64) // the phone's name
+            while true {
+                if case .clipboard(let text) = try await PhoneMessage.read(from: stream) { await onCopy(text) }
+            }
+        } onCancel: {
+            // Unblocks the pending read. The server then stops by itself.
+            stream.close()
+        }
     }
 }

@@ -38,6 +38,7 @@ Still to check: dropping a file on the window, a Pixel notification appearing on
 - **Copy did nothing after selecting backwards.** Android refuses to copy when the cursor is at the very start of the text. Selecting forwards avoids this.
 - **A 0.7 MB helper file could stay on the phone** after a lost connection. DroidLink now removes files older than an hour the next time it starts mirroring.
 - **The window gave up after about two minutes, and Try Again never worked** when the phone came back on a new port. The window now waits as long as the phone is away, and always looks up the new port. Tested with a simulated long absence on the phone, not yet by really turning Wireless debugging off and on.
+- **Text copied on the phone only reached the Mac while mirroring.** It now arrives whenever the phone is connected, about 0.05 seconds after copying in two runs on the Pixel. It cannot work while the phone is locked: Android then hides the clipboard. The installed app has not been checked yet with the phone unlocked.
 - **macOS never asked for notification permission** when the app ran from a temporary folder. It asks when the app is in an Applications folder.
 
 The phone is now also kept awake while it is being mirrored, not only while it is charging. This uses more battery.

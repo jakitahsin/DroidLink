@@ -41,7 +41,7 @@ struct SettingsView: View {
             } header: {
                 Text("Phone and Mac")
             } footer: {
-                Text("The clipboard is copied while mirroring. Notifications arrive while the DroidLink window is open.")
+                Text("Text you copy on the phone, passwords included, and notifications arrive while a phone is connected and the DroidLink window is open.")
             }
 
             Section {

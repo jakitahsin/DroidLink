@@ -6,6 +6,7 @@ final class AppServices {
     let settings: SettingsViewModel
     let devices: DevicesViewModel
     let notifications: NotificationsViewModel
+    let clipboard: ClipboardViewModel
     let notificationCenter = MacNotificationCenter()
     private let runner = ProcessRunner()
 
@@ -19,6 +20,7 @@ final class AppServices {
             connection: DeviceConnectionService(runner: runner),
             customADBPath: { settings.customADBPath },
             reconnects: { settings.reconnects })
+        clipboard = ClipboardViewModel(server: ScrcpyServer(runner: runner))
         notifications = NotificationsViewModel(
             reader: PhoneNotificationService(runner: runner), center: notificationCenter)
     }

@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreMedia
+import AppKit
 import Foundation
 import Synchronization
 import Testing
@@ -130,6 +131,43 @@ struct PhoneInputTests {
     }
 }
 
+@MainActor
+struct ClipboardTests {
+    @Test func copiesTextAndReconnects() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let phone = CopyingPhone()
+        let model = ClipboardViewModel(server: phone, retryDelay: .zero, pasteboard: pasteboard)
+        let task = Task { await model.watch(["A"], using: adb) }
+        while phone.connections.withLock({ $0 }) < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        task.cancel()
+        await task.value
+        #expect(pasteboard.string(forType: .string) == "copied", "Empty text does not replace anything")
+    }
+
+    @Test func leavesMirroredPhonesToTheirWindow() {
+        let model = ClipboardViewModel(server: CopyingPhone(), pasteboard: .withUniqueName())
+        let first = UUID(), second = UUID()
+        model.setMirrored("A", window: first)
+        model.setMirrored("A", window: second)
+        #expect(model.phonesToWatch(["A", "B"]) == ["B"])
+        model.setMirrored(nil, window: first)
+        #expect(model.phonesToWatch(["A", "B"]) == ["B"])
+        model.setMirrored(nil, window: second)
+        #expect(model.phonesToWatch(["A", "B"]) == ["A", "B"])
+    }
+}
+
+private final class CopyingPhone: ClipboardConnecting {
+    let connections = Mutex(0)
+    func watchClipboard(serial: String, using adb: ADBInstallation, onCopy: @escaping @Sendable (String) async -> Void) async throws {
+        connections.withLock { $0 += 1 }
+        await onCopy("copied")
+        await onCopy("")
+        throw SocketError.closed
+    }
+}
+
 private struct FailingServer: MirroringStarting {
     func start(serial: String, options: MirroringOptions, using adb: ADBInstallation) async throws -> ScrcpyConnection {
         throw ScrcpyServerError.missingFile
@@ -163,7 +201,7 @@ struct ScrcpyServerTests {
 
     @Test func buildsServerCommand() {
         let options = MirroringOptions(quality: .low, playsSound: false)
-        let arguments = ScrcpyServer.arguments(serial: "S", id: "0000abcd", options: options)
+        let arguments = ScrcpyServer.arguments(serial: "S", id: "0000abcd", options: options.serverArguments)
         #expect(arguments.starts(with: ["-s", "S", "shell"]))
         #expect(arguments.contains("scid=0000abcd"))
         #expect(arguments.contains("audio=false"))

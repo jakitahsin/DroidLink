@@ -239,6 +239,38 @@ struct LiveDeviceTests {
         await task.value
     }
 
+    /// Replaces the phone's clipboard, but touches nothing on its screen.
+    @Test(.timeLimit(.minutes(1))) @MainActor func copiesWithoutMirroring() async throws {
+        let adb = try await ADBLocator(runner: runner).locate(customPath: nil)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let server = ScrcpyServer(runner: runner)
+        let model = ClipboardViewModel(server: server, retryDelay: .milliseconds(200), pasteboard: pasteboard)
+        let before = try await shell("dumpsys", "power", "|", "grep", "mWakefulness=", adb: adb)
+        let task = Task { await model.watch([serial], using: adb) }
+        try await Task.sleep(for: .seconds(4))
+        #expect(try await shell("dumpsys", "power", "|", "grep", "mWakefulness=", adb: adb) == before, "The screen stays as it is")
+        // A second connection stands in for an app on the phone that copies something.
+        let other = try await server.start(serial: serial, options: MirroringOptions(quality: .low, playsSound: false, sharesClipboard: false), using: adb)
+        let text = "আমি copied \(UUID().uuidString)"
+        let start = ContinuousClock.now
+        other.control.send(ControlMessage.setClipboard(text, paste: false).data)
+        while pasteboard.string(forType: .string) != text, ContinuousClock.now - start < .seconds(5) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(pasteboard.string(forType: .string) == text)
+        print("Sound: clipboard arrived after \(ContinuousClock.now - start)")
+        other.close()
+        // The app that hosts these tests can have a clipboard connection of its own.
+        func servers() async throws -> Int {
+            try await shell("ps", "-Af", adb: adb).split(separator: "\n").count { $0.contains("app_process") && $0.contains("video=false") }
+        }
+        let during = try await servers()
+        task.cancel()
+        await task.value
+        let end = ContinuousClock.now
+        while try await servers() >= during, ContinuousClock.now - end < .seconds(8) { try await Task.sleep(for: .milliseconds(200)) }
+        #expect(try await servers() < during, "This connection's server ends on the phone")
+    }
+
     @Test(.timeLimit(.minutes(1))) func hearsThePhone() async throws {
         let adb = try await ADBLocator(runner: runner).locate(customPath: nil)
         let connection = try await ScrcpyServer(runner: runner).start(serial: serial, options: MirroringOptions(quality: .low), using: adb)

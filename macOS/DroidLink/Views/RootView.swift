@@ -13,6 +13,10 @@ struct RootView: View {
     @Binding var isConnecting: Bool
     let services: AppServices
 
+    private var clipboardPhones: [String] {
+        settings.mirroring.sharesClipboard ? services.clipboard.phonesToWatch(devices.connectedSerials) : []
+    }
+
     var body: some View {
         NavigationSplitView {
             SidebarView(section: $section)
@@ -42,6 +46,10 @@ struct RootView: View {
                 }
                 try? await Task.sleep(for: .seconds(4))
             }
+        }
+        .task(id: clipboardPhones) {
+            guard let adb = devices.installation else { return }
+            await services.clipboard.watch(clipboardPhones, using: adb)
         }
         .onAppear {
             services.notificationCenter.onOpen = { serial in

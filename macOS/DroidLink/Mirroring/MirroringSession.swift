@@ -76,16 +76,27 @@ struct MirroringSession: Sendable {
     private func readControl(_ onEvent: @Sendable (Event) async -> Void) async throws {
         let stream = connection.control
         while true {
-            switch try await stream.read(1)[0] {
-            case 0:
-                let size = Int(try await stream.read(4).bigEndianInteger(at: 0, as: UInt32.self))
-                guard size <= 1 << 18 else { throw ScrcpyProtocolError.invalidData }
-                await onEvent(.clipboard(String(decoding: try await stream.read(size), as: UTF8.self)))
-            case 1:
-                _ = try await stream.read(8)
-            default:
-                throw ScrcpyProtocolError.invalidData
-            }
+            if case .clipboard(let text) = try await PhoneMessage.read(from: stream) { await onEvent(.clipboard(text)) }
+        }
+    }
+}
+
+/// Something the server reports over the control stream.
+enum PhoneMessage {
+    case clipboard(String)
+    case other
+
+    static func read(from stream: SocketStream) async throws -> PhoneMessage {
+        switch try await stream.read(1)[0] {
+        case 0:
+            let size = Int(try await stream.read(4).bigEndianInteger(at: 0, as: UInt32.self))
+            guard size <= 1 << 18 else { throw ScrcpyProtocolError.invalidData }
+            return .clipboard(String(decoding: try await stream.read(size), as: UTF8.self))
+        case 1:
+            _ = try await stream.read(8)
+            return .other
+        default:
+            throw ScrcpyProtocolError.invalidData
         }
     }
 }

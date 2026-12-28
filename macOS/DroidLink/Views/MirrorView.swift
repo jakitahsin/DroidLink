@@ -11,7 +11,11 @@ struct MirrorView: View {
     /// Kept from the start, because the phone leaves the list while it is away.
     @State private var name: String
 
+    private let clipboard: ClipboardViewModel
+    @State private var windowID = UUID()
+
     init(serial: String, services: AppServices) {
+        clipboard = services.clipboard
         _model = State(initialValue: services.makeMirroring(serial: serial))
         _files = State(initialValue: services.makeFiles())
         _name = State(initialValue: services.devices.devices.first { $0.serial == serial }?.displayName ?? "Phone")
@@ -27,6 +31,8 @@ struct MirrorView: View {
         .focusedSceneValue(\.mirroring, model)
         .focusedSceneValue(\.phoneFiles, files)
         .task(id: attempt) { await model.run() }
+        .onChange(of: mirroredSerial, initial: true) { clipboard.setMirrored(mirroredSerial, window: windowID) }
+        .onDisappear { clipboard.setMirrored(nil, window: windowID) }
         .sheet(isPresented: $isShowingFiles) { PhoneFilesView(model: files, serial: model.serial) }
         .alert("The file could not be copied", isPresented: .init(
             get: { files.error != nil && !isShowingFiles },
@@ -36,6 +42,10 @@ struct MirrorView: View {
         } message: {
             Text(files.error ?? "")
         }
+    }
+
+    private var mirroredSerial: String? {
+        if case .failed = model.phase { nil } else { model.serial }
     }
 
     private var screen: some View {

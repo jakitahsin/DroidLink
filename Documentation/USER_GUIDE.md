@@ -33,6 +33,11 @@ Click **Mirror Screen**. Close the window to stop.
 - **Mac to phone:** drag files onto the mirroring window. They go to the phone's Downloads.
 - **Phone to Mac:** click the folder button, select files, then **Save to Mac**. They go to the Mac's Downloads.
 
+## Copy and paste
+Text you copy on the phone is ready to paste on the Mac, also without mirroring. The phone must be connected and the DroidLink window open; it can be minimized. This includes passwords, so turn off **Settings → Copy the phone's clipboard to this Mac** if you do not want it. Only text is copied, not pictures, and nothing arrives while the phone is locked.
+
+To bring text from the Mac to the phone, open the mirroring window and press ⌘V.
+
 ## Notifications
 Turn on **Settings → Show phone notifications on this Mac**, then click **Allow** when macOS asks. The app must be in an Applications folder, otherwise macOS does not ask. If you missed the question, allow DroidLink in System Settings → Notifications. Message text becomes visible on the Mac. Click a notification to open the phone's screen.
 
