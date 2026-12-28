@@ -68,7 +68,15 @@ struct ScrcpyServer: MirroringStarting {
             _ = try? await run(["forward", "--remove", "tcp:\(port)"], serial, adb)
             if case .failure = result { _ = try? await run(["shell", "rm", "-f", Self.phonePath(id)], serial, adb) }
         }.value
+        if case .success = result { Task { await removeLeftovers(serial, adb) } }
         return try result.get()
+    }
+
+    /// A server that is killed, or cut off by a lost connection, cannot always delete its file.
+    /// Files of the last hour may belong to a session that is just starting.
+    private func removeLeftovers(_ serial: String, _ adb: ADBInstallation) async {
+        _ = try? await run(["shell", "find", "/data/local/tmp", "-maxdepth", "1", "-name", "'droidlink-server-*.jar'",
+                            "-ctime", "+60m", "-delete"], serial, adb)
     }
 
     static func arguments(serial: String, id: String, options: MirroringOptions) -> [String] {
