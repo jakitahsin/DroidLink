@@ -14,7 +14,7 @@ enum PhoneKey: UInt32, Sendable {
     case home = 3, back = 4
     case up = 19, down, left, right
     case volumeUp = 24, volumeDown = 25, power = 26
-    case a = 29
+    case shift = 59
     case tab = 61, enter = 66, delete = 67
     case pageUp = 92, pageDown = 93
     case forwardDelete = 112

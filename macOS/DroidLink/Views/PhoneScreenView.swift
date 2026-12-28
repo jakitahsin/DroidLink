@@ -18,6 +18,7 @@ final class PhoneScreenNSView: NSView {
     private var isTouching = false
     private var pinch: (center: CGPoint, distance: CGFloat)?
     private var marked = ""
+    private var isShiftDown = false
 
     var pictureSize = CGSize.zero {
         didSet {
@@ -187,6 +188,8 @@ final class PhoneScreenNSView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        // Catches a Shift key that was released while another app was in front.
+        setShift(event.modifierFlags.contains(.shift))
         guard !event.modifierFlags.contains(.command) else { return super.keyDown(with: event) }
         // While an input method is composing a word, it needs keys such as Return itself.
         if marked.isEmpty, let key = Self.keys[event.keyCode] {
@@ -201,6 +204,22 @@ final class PhoneScreenNSView: NSView {
         model.send(.key(.up, key, modifiers: Self.modifiers(of: event)))
     }
 
+    /// Android selects text with Shift only when it has seen the Shift key itself go down.
+    override func flagsChanged(with event: NSEvent) {
+        setShift(event.modifierFlags.contains(.shift))
+    }
+
+    override func resignFirstResponder() -> Bool {
+        setShift(false)
+        return super.resignFirstResponder()
+    }
+
+    private func setShift(_ isDown: Bool) {
+        guard isDown != isShiftDown else { return }
+        isShiftDown = isDown
+        model.send(.key(isDown ? .down : .up, .shift, modifiers: isDown ? .shift : []))
+    }
+
     override func doCommand(by selector: Selector) {
         // Other editing commands have no meaning here, and the default would beep.
     }
@@ -209,7 +228,7 @@ final class PhoneScreenNSView: NSView {
     @objc func copy(_ sender: Any?) { model.copy() }
     @objc func cut(_ sender: Any?) { model.copy(cut: true) }
     @objc func paste(_ sender: Any?) { model.paste() }
-    override func selectAll(_ sender: Any?) { model.press(.a, modifiers: .control) }
+    override func selectAll(_ sender: Any?) { model.selectAll() }
 }
 
 /// Lets input methods work, for example phonetic Bangla.

@@ -142,28 +142,42 @@ struct LiveDeviceTests {
             NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                                context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         }
-        func press(_ characters: String, code: UInt16) {
+        func shift(_ isDown: Bool) {
+            view.flagsChanged(with: NSEvent.keyEvent(
+                with: .flagsChanged, location: .zero, modifierFlags: isDown ? .shift : [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 56)!)
+        }
+        func press(_ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
-                let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
                                              context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
                 type == .keyDown ? view.keyDown(with: event) : view.keyUp(with: event)
             }
         }
         func screen() async throws -> String {
-            _ = try await shell("uiautomator", "dump", "/data/local/tmp/droidlink-ui.xml", adb: adb)
-            return try await shell("cat", "/data/local/tmp/droidlink-ui.xml", adb: adb)
+            // Android sometimes stops this tool before it has written anything.
+            for _ in 0..<4 {
+                _ = try await shell("rm", "-f", "/data/local/tmp/droidlink-ui.xml", adb: adb)
+                _ = try await shell("uiautomator", "dump", "/data/local/tmp/droidlink-ui.xml", adb: adb)
+                let text = try await shell("cat", "/data/local/tmp/droidlink-ui.xml", adb: adb)
+                if text.contains("</hierarchy>") { return text }
+            }
+            return ""
         }
-        /// The Mac position of the first element matching an attribute.
-        func position(of attribute: String, in screen: String) throws -> CGPoint {
-            let node = try #require(screen.split(separator: "<node").first { $0.contains(attribute) }, "\(attribute) is not on the phone's screen")
+        /// The search box. Its type depends on the phone's maker.
+        func field(in screen: String) -> Substring? {
+            screen.split(separator: "<node").first { $0.contains("android.widget.EditText") || $0.contains("search_src_text") }
+        }
+        /// The Mac position of the middle of the search box.
+        func fieldPosition(in screen: String) throws -> CGPoint {
+            let node = try #require(field(in: screen), "The search box is on the phone's screen")
             let box = try #require(node.firstMatch(of: /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/))
             let x = (Double(box.1)! + Double(box.3)!) / 2, y = (Double(box.2)! + Double(box.4)!) / 2
             return CGPoint(x: x / phoneSize.width * view.bounds.width, y: view.bounds.height * (1 - y / phoneSize.height))
         }
 
         func fieldText() async throws -> String? {
-            try await screen().split(separator: "<node").first { $0.contains("search_src_text") }?
-                .firstMatch(of: /text="([^"]*)"/).map { String($0.1) }
+            try await field(in: screen())?.firstMatch(of: /text="([^"]*)"/).map { String($0.1) }
         }
         let reported = try #require(try await shell("wm", "size", adb: adb).firstMatch(of: /(\d+)x(\d+)/))
         let phoneSize = CGSize(width: Double(reported.1)!, height: Double(reported.2)!)
@@ -187,11 +201,12 @@ struct LiveDeviceTests {
         _ = try await shell("am", "start", "-S", "-W", "-a", "android.settings.APP_SEARCH_SETTINGS", adb: adb)
         try await Task.sleep(for: .seconds(2))
         let form = try await screen()
-        let field = try position(of: "search_src_text", in: form)
-        view.mouseDown(with: mouse(.leftMouseDown, field))
-        view.mouseUp(with: mouse(.leftMouseUp, field))
+        let position = try fieldPosition(in: form)
+        view.mouseDown(with: mouse(.leftMouseDown, position))
+        view.mouseUp(with: mouse(.leftMouseUp, position))
         try await Task.sleep(for: .seconds(1))
-        press("H", code: 4); press("i", code: 34); press("x", code: 7); press("\u{7F}", code: 51); press("7", code: 26)
+        shift(true); press("H", code: 4, modifiers: .shift); shift(false)
+        press("i", code: 34); press("x", code: 7); press("\u{7F}", code: 51); press("7", code: 26)
         view.insertText(" আমি", replacementRange: NSRange(location: NSNotFound, length: 0))
         try await Task.sleep(for: .seconds(1))
         #expect(try await fieldText() == "Hi7 আমি", "Typing, delete and Bangla arrive")
@@ -224,9 +239,12 @@ struct LiveDeviceTests {
         defer { drain.cancel() }
         let audio = try #require(connection.audio)
         #expect(try await audio.read(4) == Data([0, 0x72, 0x61, 0x77]))
-        // Android's own music player opens one of the built-in ringtones.
-        async let play = shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-t", "audio/ogg",
-                               "-d", "file:///product/media/audio/ringtones/Sceptrum.ogg", adb: adb)
+        // Android's own music player opens one of the built-in ringtones. Phones without that player
+        // need a sound that is already playing, announced with `DROIDLINK_SOUND_IS_PLAYING`.
+        if ProcessInfo.processInfo.environment["DROIDLINK_SOUND_IS_PLAYING"] == nil {
+            _ = try await shell("am", "start", "-a", "android.intent.action.VIEW", "-t", "audio/ogg",
+                                "-d", "file:///product/media/audio/ringtones/Sceptrum.ogg", adb: adb)
+        }
         var loudest = 0, packets = 0
         let end = ContinuousClock.now + .seconds(5)
         while ContinuousClock.now < end, loudest < 200 {
@@ -235,7 +253,6 @@ struct LiveDeviceTests {
             packets += 1
             data.withUnsafeBytes { for value in $0.bindMemory(to: Int16.self) { loudest = max(loudest, abs(Int(value))) } }
         }
-        _ = try await play
         _ = try await shell("input", "keyevent", "BACK", adb: adb)
         print("Sound: \(packets) packets, loudest \(loudest)")
         #expect(loudest >= 200, "The ringtone is heard")

@@ -49,8 +49,8 @@ struct MirroringOptions: Equatable, Sendable {
             "audio_codec=raw",
             "clipboard_autosync=\(sharesClipboard)",
             "power_off_on_close=\(locksWhenDone)",
-            // Only has an effect while the phone is charging.
-            "stay_awake=true",
+            // Stops the phone from falling asleep while it is being mirrored.
+            "keep_active=true",
         ]
     }
 }

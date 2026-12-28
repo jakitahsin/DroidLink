@@ -168,6 +168,16 @@ final class MirroringViewModel {
         return messages
     }
 
+    /// Moves to the start, then selects to the end. Some Android keyboards, such as Ridmik, keep
+    /// Ctrl+A for themselves. The direction matters: Android refuses to copy a selection whose
+    /// cursor is at the very start of the text.
+    func selectAll() {
+        press(.moveHome, modifiers: .control)
+        send(.key(.down, .shift, modifiers: .shift))
+        press(.moveEnd, modifiers: [.shift, .control])
+        send(.key(.up, .shift))
+    }
+
     func copy(cut: Bool = false) {
         send(.getClipboard(cut ? .cut : .copy))
     }
