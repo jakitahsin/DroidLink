@@ -57,7 +57,7 @@ enum NotificationParser {
             } else if line == "extras={" {
                 isReadingExtras = true
             } else if isCall, let match = line.firstMatch(of: #/^\[\d+\] "(.*)" -> /#) {
-                actions.append(match.1.lowercased())
+                actions.append(String(match.1))
             } else if line.hasPrefix("fullscreenIntent="), line != "fullscreenIntent=null" {
                 hasFullScreen = true
             } else if key == nil, line.hasPrefix("key=") {
@@ -69,6 +69,11 @@ enum NotificationParser {
 
         /// The button that takes a call, in English and Bangla.
         private static let answers = ["answer", "accept", "উত্তর", "গ্রহণ", "ধরুন"]
+        private static let declines = ["decline", "reject", "প্রত্যাখ্যান", "বাতিল", "কেটে"]
+
+        private func action(_ words: [String]) -> String? {
+            actions.first { action in words.contains { action.lowercased().contains($0) } }
+        }
 
         /// Every app keeps a notification during a call as well. Only a ringing call has a button to
         /// answer it. Messenger stops asking for the whole screen while it is still ringing, so that
@@ -76,14 +81,15 @@ enum NotificationParser {
         private var isRinging: Bool {
             guard isCall else { return false }
             if let type = values["android.callType"] { return type == "Integer (1)" }
-            if actions.contains(where: { action in Self.answers.contains { action.contains($0) } }) { return true }
+            if action(Self.answers) != nil { return true }
             return hasFullScreen || flags & Self.highPriority != 0
         }
 
         var notification: PhoneNotification? {
             if let key, isRinging {
                 return PhoneNotification(
-                    key: key, package: package, title: value("android.title"), text: value("android.text"), isIncomingCall: true)
+                    key: key, package: package, title: value("android.title"), text: value("android.text"), isIncomingCall: true,
+                    answerLabel: action(Self.answers), declineLabel: action(Self.declines))
             }
             // Music players, downloads and silent notifications would only be noise on the Mac.
             guard let key, importance >= 3, flags & (Self.ongoing | Self.groupSummary) == 0 else { return nil }

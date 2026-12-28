@@ -33,9 +33,12 @@ struct WindowPictureTests {
             view.environment(services.settings).environment(services.devices).environment(services.notifications)
                 .background(Color(nsColor: .windowBackgroundColor))
         }
-        let call = IncomingCall(serial: serial, notification: PhoneNotification(
-            key: "k", package: "com.whatsapp", title: "Rahim Uddin", text: "Incoming voice call", isIncomingCall: true))
-        try await save(CallsView(calls: [call], open: { _ in }, ignore: { _ in }), name: "call", size: CGSize(width: 320, height: 130))
+        var call = IncomingCall(serial: serial, notification: PhoneNotification(
+            key: "k", package: "com.whatsapp", title: "Rahim Uddin", text: "Incoming voice call", isIncomingCall: true,
+            answerLabel: "Answer", declineLabel: "Decline"))
+        try await save(CallsView(calls: [call], respond: { _, _ in }, open: { _ in }, ignore: { _ in }), name: "call", size: CGSize(width: 320, height: 130))
+        call.state = .failed(.answer)
+        try await save(CallsView(calls: [call], respond: { _, _ in }, open: { _ in }, ignore: { _ in }), name: "call-failed", size: CGSize(width: 320, height: 130), dark: false)
         try await save(inApp(DashboardView(isConnecting: .constant(false))), name: "dashboard", size: CGSize(width: 720, height: 420))
         try await save(inApp(SettingsView()), name: "settings", size: CGSize(width: 720, height: 860))
         try await save(inApp(SettingsView()), name: "settings-light", size: CGSize(width: 720, height: 860), dark: false)

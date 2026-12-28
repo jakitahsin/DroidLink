@@ -70,11 +70,67 @@ struct NotificationParserTests {
         #expect(isCall(flags: "0x82", type: 2) == nil, "The call was answered")
     }
 
+    @Test func readsCallButtons() {
+        let call = NotificationParser.parse(record(
+            "chat", flags: "0xc6", category: "category=call actions=2 ", actions: ["Decline", "Answer"],
+            extras: "                android.title=String (Rahim)")).first
+        #expect(call?.answerLabel == "Answer")
+        #expect(call?.declineLabel == "Decline")
+    }
+
     @Test func namesApps() {
         func name(_ package: String) -> String { PhoneNotification(key: "", package: package, title: "", text: "").appName }
         #expect(name("com.whatsapp") == "WhatsApp")
         #expect(name("com.facebook.orca") == "Messenger")
         #expect(name("com.instagram.android") == "Instagram")
+    }
+}
+
+struct PhoneCallServiceTests {
+    private actor Log {
+        var commands: [[String]] = []
+        func add(_ command: [String]) { commands.append(command) }
+    }
+
+    private struct LoggingRunner: ProcessRunning {
+        let log = Log()
+        var code: Int32 = 0
+        func run(_ executable: URL, arguments: [String], timeout: Duration) async throws -> ProcessOutput {
+            await log.add(arguments)
+            return output("", code: arguments.contains("shell") ? code : 0)
+        }
+    }
+
+    private func call(_ package: String, title: String = "Rahim") -> PhoneNotification {
+        PhoneNotification(key: "k", package: package, title: title, text: "", isIncomingCall: true, answerLabel: "Answer", declineLabel: "Decline")
+    }
+
+    @Test func usesAndroidsKeysForPhoneCalls() async throws {
+        let runner = LoggingRunner()
+        let service = PhoneCallService(runner: runner, file: nil)
+        try await service.respond(.answer, to: call("com.google.android.dialer"), on: "A", using: adb)
+        try await service.respond(.decline, to: call("com.google.android.dialer"), on: "A", using: adb)
+        let commands = await runner.log.commands
+        try #require(commands.count == 2)
+        #expect(commands[0].last!.hasSuffix("input keyevent KEYCODE_CALL"))
+        #expect(commands[1].last!.hasSuffix("input keyevent KEYCODE_ENDCALL"))
+        #expect(commands.allSatisfy { $0.last!.contains("grep -q mCallState=1 &&") }, "Only while a call is ringing")
+    }
+
+    @Test func neverPassesNamesToTheShell() throws {
+        let name = "'; reboot; $(id) `id`"
+        let arguments = try #require(PhoneCallService.buttonArguments(.decline, for: call("com.whatsapp", title: name)))
+        #expect(arguments[0...1] == ["com.whatsapp", "decline"])
+        #expect(arguments.dropFirst(2).allSatisfy { $0.wholeMatch(of: /'[A-Za-z0-9+\/=]*'/) != nil })
+        #expect(arguments.last == "'\(Data(name.utf8).base64EncodedString())'")
+        #expect(PhoneCallService.buttonArguments(.answer, for: call("com.x;reboot")) == nil)
+    }
+
+    @Test func reportsAMissingButton() async {
+        let service = PhoneCallService(runner: LoggingRunner(code: 1), file: URL(filePath: "/fake/call-button"))
+        await #expect(throws: PhoneCallError.self) {
+            try await service.respond(.answer, to: call("com.whatsapp"), on: "A", using: adb)
+        }
     }
 }
 
@@ -99,9 +155,43 @@ struct NotificationsViewModelTests {
         func waitForChange(on serial: String, using adb: ADBInstallation) async throws {}
     }
 
+    private struct Responder: CallResponding {
+        var works = true
+        func respond(_ action: CallAction, to call: PhoneNotification, on serial: String, using adb: ADBInstallation) async throws {
+            if !works { throw PhoneCallError.noButton }
+        }
+    }
+
+    @Test(arguments: [true, false]) func saysWhenThePhoneDidNotAnswer(works: Bool) async {
+        let reader = Reader(), panel = Panel()
+        let model = NotificationsViewModel(reader: reader, center: Center(), calls: panel, responder: Responder(works: works))
+        reader.texts = ["call"]
+        await model.check("A", using: adb)
+        await model.respond(.answer, to: panel.calls[0], patience: .zero)
+        #expect(panel.calls.first?.state == .failed(.answer), "It is still ringing")
+        reader.texts = []
+        await model.check("A", using: adb)
+        reader.texts = ["call"]
+        await model.check("A", using: adb)
+        #expect(panel.calls.first?.state == .ringing, "The next call starts fresh")
+    }
+
+    @Test func removesAnAnsweredCall() async throws {
+        let reader = Reader(), panel = Panel()
+        let model = NotificationsViewModel(reader: reader, center: Center(), calls: panel, responder: Responder())
+        reader.texts = ["call"]
+        await model.check("A", using: adb)
+        let answer = Task { await model.respond(.answer, to: panel.calls[0], patience: .milliseconds(200)) }
+        while panel.calls.first?.state != .answering { await Task.yield() }
+        reader.texts = []
+        await model.check("A", using: adb)
+        await answer.value
+        #expect(panel.calls.isEmpty)
+    }
+
     @Test func showsACallUntilItStopsRinging() async {
         let center = Center(), reader = Reader(), panel = Panel()
-        let model = NotificationsViewModel(reader: reader, center: center, calls: panel)
+        let model = NotificationsViewModel(reader: reader, center: center, calls: panel, responder: Responder())
         reader.texts = ["call"]
         await model.check("A", using: adb)
         #expect(panel.calls.map(\.caller) == ["t"], "Also at the first look")
@@ -121,7 +211,7 @@ struct NotificationsViewModelTests {
 
     @Test func showsOnlyNewNotificationsOnce() async {
         let center = Center(), reader = Reader()
-        let model = NotificationsViewModel(reader: reader, center: center, calls: Panel())
+        let model = NotificationsViewModel(reader: reader, center: center, calls: Panel(), responder: Responder())
         await model.start()
         await model.check("A", using: adb)
         #expect(center.shown.isEmpty)

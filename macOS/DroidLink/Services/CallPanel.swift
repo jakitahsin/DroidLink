@@ -14,6 +14,7 @@ final class CallPanel: CallShowing {
     /// Called with the phone's serial when the user wants to see the phone.
     var onOpen: ((String) -> Void)?
     var onIgnore: ((IncomingCall) -> Void)?
+    var onRespond: ((CallAction, IncomingCall) -> Void)?
 
     private var panel: NSPanel?
     private var ringing: Task<Void, Never>?
@@ -28,8 +29,9 @@ final class CallPanel: CallShowing {
         }
         let panel = panel ?? makePanel()
         self.panel = panel
-        let content = NSHostingView(rootView: CallsView(
+        let content = ClickableHostingView(rootView: CallsView(
             calls: calls,
+            respond: { [weak self] action, call in self?.onRespond?(action, call) },
             open: { [weak self] call in
                 self?.onIgnore?(call)
                 self?.onOpen?(call.serial)
@@ -42,7 +44,10 @@ final class CallPanel: CallShowing {
         }
         // Does not take the keyboard away from the app the user is working in.
         panel.orderFrontRegardless()
-        if ringing == nil {
+        if !calls.contains(where: { $0.state == .ringing }) {
+            ringing?.cancel()
+            ringing = nil
+        } else if ringing == nil {
             ringing = Task {
                 while !Task.isCancelled {
                     NSSound(named: "Glass")?.play()
@@ -54,6 +59,7 @@ final class CallPanel: CallShowing {
 
     private func makePanel() -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.title = "Incoming call"
         panel.isReleasedWhenClosed = false
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -65,8 +71,31 @@ final class CallPanel: CallShowing {
     }
 }
 
+/// The panel never becomes the active window, and by default the first click would only activate it.
+private final class ClickableHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// macOS shows its own coloured buttons in grey in a window that is not active, like this one.
+private struct CallButtonStyle: ButtonStyle {
+    let color: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.medium)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 28)
+            .background(color.mix(with: .black, by: configuration.isPressed ? 0.4 : 0.25), in: .capsule)
+            .contentShape(.capsule)
+            .opacity(isEnabled ? 1 : 0.5)
+    }
+}
+
 struct CallsView: View {
     let calls: [IncomingCall]
+    let respond: (CallAction, IncomingCall) -> Void
     let open: (IncomingCall) -> Void
     let ignore: (IncomingCall) -> Void
 
@@ -83,23 +112,48 @@ struct CallsView: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(call.caller).font(.headline).lineLimit(1)
-                            Text("Incoming call · \(call.notification.appName)")
+                            Text(status(of: call))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                    }
-                    HStack {
-                        Button("Ignore") { ignore(call) }
+                        Spacer(minLength: 0)
+                        Button("Hide", systemImage: "xmark") { ignore(call) }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
                             .help("Hides the call on this Mac. The phone keeps ringing.")
-                        Spacer()
-                        Button("Open Phone") { open(call) }.buttonStyle(.borderedProminent)
+                            .frame(maxHeight: .infinity, alignment: .top)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Open Phone") { open(call) }
+                        Spacer()
+                        Group {
+                            if call.notification.canDecline {
+                                Button("Decline") { respond(.decline, call) }.buttonStyle(CallButtonStyle(color: .red))
+                            }
+                            if call.notification.canAnswer {
+                                Button("Answer") { respond(.answer, call) }.buttonStyle(CallButtonStyle(color: .green))
+                            }
+                        }
+                        .disabled(call.state == .answering || call.state == .declining)
+                    }
+                    .controlSize(.large)
                 }
             }
         }
         .padding(16)
         .frame(width: 320)
         .background(.regularMaterial, in: .rect(cornerRadius: 16))
+    }
+
+    private func status(of call: IncomingCall) -> String {
+        switch call.state {
+        case .ringing: "Incoming call · \(call.notification.appName)"
+        case .answering: "Answering… Talk on your phone."
+        case .declining: "Declining…"
+        case .failed(.answer): "Couldn’t answer. Try again, or use your phone."
+        case .failed(.decline): "Couldn’t decline. Try again, or use your phone."
+        }
     }
 }

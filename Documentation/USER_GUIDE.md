@@ -44,8 +44,11 @@ Turn on **Settings → Show phone notifications and calls on this Mac**, then cl
 ## Calls
 With the same setting on, a card shows who is calling while the phone rings, for phone calls and for apps such as WhatsApp, Messenger and Instagram. It appears above full-screen apps, also while a macOS Focus is on.
 
-- **Open Phone** opens the phone's screen, where you can answer or decline.
-- **Ignore** hides the card. The phone keeps ringing.
+- **Answer** and **Decline** do the same as the buttons on the phone. It takes about a second.
+- **Open Phone** opens the phone's screen.
+- **✕** hides the card. The phone keeps ringing.
+
+If the card says that it couldn't answer, use the phone. This can happen while the phone is locked, because some apps then show a call screen that DroidLink does not know.
 
 You talk through the phone: the Mac's microphone is not sent to it.
 

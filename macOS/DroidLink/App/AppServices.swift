@@ -23,7 +23,9 @@ final class AppServices {
             reconnects: { settings.reconnects })
         clipboard = ClipboardViewModel(server: ScrcpyServer(runner: runner))
         notifications = NotificationsViewModel(
-            reader: PhoneNotificationService(runner: runner), center: notificationCenter, calls: callPanel)
+            reader: PhoneNotificationService(runner: runner), center: notificationCenter, calls: callPanel,
+            responder: PhoneCallService(runner: runner))
+        callPanel.onRespond = { [notifications] action, call in Task { await notifications.respond(action, to: call) } }
         callPanel.onIgnore = { [notifications] in notifications.ignore($0) }
     }
 

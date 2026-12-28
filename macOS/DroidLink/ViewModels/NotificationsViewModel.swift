@@ -13,12 +13,16 @@ final class NotificationsViewModel {
     @ObservationIgnored private let callPanel: any CallShowing
     @ObservationIgnored private var calls: [String: [IncomingCall]] = [:]
     @ObservationIgnored private var ignored: Set<String> = []
+    @ObservationIgnored private var states: [String: IncomingCall.State] = [:]
+    @ObservationIgnored private let responder: any CallResponding
+    @ObservationIgnored private var adb: ADBInstallation?
     @ObservationIgnored private var known: [String: Set<PhoneNotification>] = [:]
 
-    init(reader: any PhoneNotificationReading, center: any NotificationShowing, calls: any CallShowing) {
+    init(reader: any PhoneNotificationReading, center: any NotificationShowing, calls: any CallShowing, responder: any CallResponding) {
         self.reader = reader
         self.center = center
         callPanel = calls
+        self.responder = responder
     }
 
     func start() async {
@@ -61,6 +65,7 @@ final class NotificationsViewModel {
 
     func check(_ serial: String, using adb: ADBInstallation) async {
         guard let current = try? await reader.notifications(of: serial, using: adb), !Task.isCancelled else { return }
+        self.adb = adb
         // A call matters even at the first look, because it is ringing now.
         calls[serial] = current.filter(\.isIncomingCall).map { IncomingCall(serial: serial, notification: $0) }
         showCalls()
@@ -81,10 +86,29 @@ final class NotificationsViewModel {
         showCalls()
     }
 
+    /// Answers or declines a call. The card stays until the phone reports that it stopped ringing.
+    func respond(_ action: CallAction, to call: IncomingCall, patience: Duration = .seconds(4)) async {
+        guard let adb, states[call.id] != .answering, states[call.id] != .declining else { return }
+        states[call.id] = action == .answer ? .answering : .declining
+        showCalls()
+        if (try? await responder.respond(action, to: call.notification, on: call.serial, using: adb)) != nil {
+            try? await Task.sleep(for: patience)
+        }
+        // Still there, so the phone did not do it. An ended call has no state any more.
+        guard states[call.id] != nil else { return }
+        states[call.id] = .failed(action)
+        showCalls()
+    }
+
     private func showCalls() {
         let ringing = calls.keys.sorted().flatMap { calls[$0] ?? [] }
         // The next call from the same app can have the same identifier.
         ignored.formIntersection(ringing.map(\.id))
-        callPanel.show(ringing.filter { !ignored.contains($0.id) })
+        states = states.filter { state in ringing.contains { $0.id == state.key } }
+        callPanel.show(ringing.filter { !ignored.contains($0.id) }.map { call in
+            var call = call
+            call.state = states[call.id] ?? .ringing
+            return call
+        })
     }
 }
