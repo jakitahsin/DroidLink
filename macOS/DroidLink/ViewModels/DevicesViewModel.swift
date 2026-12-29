@@ -22,6 +22,11 @@ final class DevicesViewModel {
     /// True when macOS is stopping the app from looking for phones.
     private(set) var isLocalNetworkBlocked = false
     private var found: [NearbyDevice] = []
+    /// Everything ADB lists. A phone can be in it twice: see `showDevices`.
+    @ObservationIgnored private var listed: [AndroidDevice] = []
+    /// The hardware serial number of each connected entry.
+    @ObservationIgnored private var hardwareIDs: [String: String] = [:]
+    @ObservationIgnored private let phones: (any PhoneIdentifying)?
     private(set) var installation: ADBInstallation?
     private(set) var isRefreshing = false
     private(set) var busySerials: Set<String> = []
@@ -43,6 +48,12 @@ final class DevicesViewModel {
     @ObservationIgnored private var nextAttempt: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var refreshAgain = false
     private static let rememberedKey = "rememberedPhones"
+    /// Where each remembered phone was last connected, for when it cannot be found with Bonjour.
+    @ObservationIgnored private var lastAddresses: [String: String] {
+        didSet { defaults.set(lastAddresses, forKey: Self.addressesKey) }
+    }
+    @ObservationIgnored private var isTryingLastAddress = false
+    private static let addressesKey = "phoneAddresses"
     /// Counts full refreshes, so a background update can tell that its answer is out of date.
     @ObservationIgnored private var refreshCount = 0
 
@@ -52,6 +63,7 @@ final class DevicesViewModel {
         nearbyFinder: any NearbyDeviceFinding,
         connection: any DeviceConnecting,
         pairingFinder: any PairingPhoneFinding = PairingPhoneFinder(),
+        phones: (any PhoneIdentifying)? = nil,
         customADBPath: @escaping @MainActor () -> String?,
         reconnects: @escaping @MainActor () -> Bool = { false },
         defaults: UserDefaults = .standard
@@ -61,10 +73,12 @@ final class DevicesViewModel {
         self.nearbyFinder = nearbyFinder
         self.connection = connection
         self.pairingFinder = pairingFinder
+        self.phones = phones
         self.customADBPath = customADBPath
         self.reconnects = reconnects
         self.defaults = defaults
         remembered = Set(defaults.stringArray(forKey: Self.rememberedKey) ?? [])
+        lastAddresses = defaults.dictionary(forKey: Self.addressesKey) as? [String: String] ?? [:]
     }
 
     var connectedSerials: [String] { devices.filter { $0.state == .connected }.map(\.serial) }
@@ -123,6 +137,7 @@ final class DevicesViewModel {
         guard let installation, !isRefreshing, busySerials.isEmpty else { return }
         let startedAt = refreshCount
         let result = await Result { try await discovery.devices(using: installation) }
+        await identify(result, using: installation)
         // Something newer happened while waiting, so this answer is out of date.
         guard startedAt == refreshCount, !isRefreshing, busySerials.isEmpty, !Task.isCancelled else { return }
         apply(result)
@@ -138,6 +153,12 @@ final class DevicesViewModel {
             // Assign only real changes, because every assignment is saved.
             if !remembered.contains(phone.serialNumber) { remembered.insert(phone.serialNumber) }
         }
+        for device in listed where device.state == .connected && !busySerials.contains(device.serial) {
+            guard let id = hardwareIDs[device.serial] else { continue }
+            if !remembered.contains(id) { remembered.insert(id) }
+            if let address = device.address?.description, lastAddresses[id] != address { lastAddresses[id] = address }
+        }
+        tryLastAddresses(using: installation)
         for phone in nearby where remembered.contains(phone.serialNumber) {
             let now = ContinuousClock.now
             guard now >= nextAttempt[phone.serialNumber] ?? now, busySerials.insert(phone.id).inserted else { continue }
@@ -146,6 +167,26 @@ final class DevicesViewModel {
             let connected: Void? = try? await connection.connect(to: phone.address, using: installation)
             busySerials.remove(phone.id)
             if connected != nil { await refresh() } else { nearbyFinder.lookAgain(for: phone.serviceName) }
+        }
+    }
+
+    /// Runs beside the regular updates, because a phone that is away takes long to fail.
+    private func tryLastAddresses(using adb: ADBInstallation) {
+        let now = ContinuousClock.now
+        let away = lastAddresses.filter { id, _ in
+            remembered.contains(id) && !hardwareIDs.values.contains(id)
+                && !found.contains { $0.serialNumber == id } && now >= nextAttempt[id] ?? now
+        }
+        guard !isTryingLastAddress, !away.isEmpty else { return }
+        isTryingLastAddress = true
+        Task {
+            defer { isTryingLastAddress = false }
+            for (id, text) in away {
+                nextAttempt[id] = .now + .seconds(15)
+                guard let address = try? DeviceAddress(text),
+                      (try? await connection.connect(to: address, using: adb)) != nil else { continue }
+                await refresh()
+            }
         }
     }
 
@@ -226,8 +267,10 @@ final class DevicesViewModel {
         if let phone = found.first(where: { $0.isSamePhone(as: device) }) {
             remembered.remove(phone.serialNumber)
         }
+        if let id = hardwareIDs[device.serial] { remembered.remove(id) }
+        let serials = serials(of: device)
         await perform(id: device.serial) { service, adb in
-            try await service.disconnect(serial: device.serial, using: adb)
+            for serial in serials { try await service.disconnect(serial: serial, using: adb) }
         }
     }
 
@@ -250,7 +293,9 @@ final class DevicesViewModel {
         do {
             let adb = try await locator.locate(customPath: customADBPath())
             installation = adb
-            apply(await Result { try await discovery.devices(using: adb) })
+            let result = await Result { try await discovery.devices(using: adb) }
+            await identify(result, using: adb)
+            apply(result)
         } catch {
             installation = nil
             devices = []
@@ -261,13 +306,39 @@ final class DevicesViewModel {
     private func apply(_ result: Result<[AndroidDevice], any Error>) {
         switch result {
         case .success(let connected):
-            // Assign only real changes, so background updates do not redraw the window.
-            if devices != connected { devices = connected }
+            listed = connected
+            showDevices()
             if phase != .loaded { phase = .loaded }
         case .failure(let error):
+            listed = []
             devices = []
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// ADB connects a paired phone by its announced name, also when DroidLink just connected it by
+    /// address. Such a phone is shown once, or its calls and notifications would arrive twice.
+    private func showDevices() {
+        let shown = listed.filter { device in
+            guard device.address == nil else { return true }
+            return !serials(of: device).contains { serial in listed.contains { $0.serial == serial && $0.address != nil } }
+        }
+        // Assign only real changes, so background updates do not redraw the window.
+        if devices != shown { devices = shown }
+    }
+
+    private func identify(_ result: Result<[AndroidDevice], any Error>, using adb: ADBInstallation) async {
+        guard let phones, let connected = try? result.get().filter({ $0.state == .connected }) else { return }
+        hardwareIDs = hardwareIDs.filter { id in connected.contains { $0.serial == id.key } }
+        for device in connected where hardwareIDs[device.serial] == nil {
+            hardwareIDs[device.serial] = await phones.hardwareID(of: device.serial, using: adb)
+        }
+    }
+
+    /// Every connected entry ADB has for this phone.
+    private func serials(of device: AndroidDevice) -> [String] {
+        guard let id = hardwareIDs[device.serial] else { return [device.serial] }
+        return hardwareIDs.filter { $0.value == id }.keys.sorted()
     }
 }
 

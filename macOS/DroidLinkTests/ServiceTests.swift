@@ -270,6 +270,65 @@ struct DevicesViewModelTests {
         #expect(blocked.isLocalNetworkBlocked)
     }
 
+    private struct SerialNumbers: PhoneIdentifying {
+        let ids: [String: String]
+        func hardwareID(of serial: String, using adb: ADBInstallation) async -> String? { ids[serial] }
+        func serial(ofPhone hardwareID: String, preferring serial: String, using adb: ADBInstallation) async -> String? { nil }
+    }
+
+    @Test(arguments: [("A1", 1), ("B2", 2)]) func showsAPhoneConnectedTwiceOnlyOnce(otherID: String, count: Int) async {
+        let named = AndroidDevice(serial: "adb-\(otherID)-x._adb-tls-connect._tcp", state: .connected)
+        let fake = Fake(found: .success([named, phone(.connected)]))
+        let subject = DevicesViewModel(
+            locator: fake, discovery: fake, nearbyFinder: fake, connection: fake,
+            phones: SerialNumbers(ids: ["192.168.1.20:5555": "A1", named.serial: otherID]), customADBPath: { nil })
+        await subject.refresh()
+        #expect(subject.connectedSerials.count == count)
+        #expect(subject.connectedSerials.last == "192.168.1.20:5555")
+    }
+
+    @Test func reconnectsAPhoneThatDoesNotAnnounceItself() async throws {
+        final class Phone: ADBLocating, DeviceDiscovering, NearbyDeviceFinding, DeviceConnecting {
+            let isConnected = Mutex(true)
+            let tried = Mutex<[String]>([])
+            func locate(customPath: String?) async throws -> ADBInstallation { adb }
+            func devices(using adb: ADBInstallation) async throws -> [AndroidDevice] {
+                isConnected.withLock { $0 } ? [AndroidDevice(serial: "192.168.1.20:5555", state: .connected)] : []
+            }
+            func updates() -> AsyncStream<NearbyUpdate> { AsyncStream { $0.finish() } }
+            func connect(to address: DeviceAddress, using adb: ADBInstallation) async throws {
+                tried.withLock { $0.append(address.description) }
+                isConnected.withLock { $0 = true }
+            }
+            func disconnect(serial: String, using adb: ADBInstallation) async throws { isConnected.withLock { $0 = false } }
+        }
+        let name = "DroidLinkTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let phone = Phone()
+        func start() -> DevicesViewModel {
+            DevicesViewModel(
+                locator: phone, discovery: phone, nearbyFinder: phone, connection: phone,
+                phones: SerialNumbers(ids: ["192.168.1.20:5555": "A1"]), customADBPath: { nil }, reconnects: { true }, defaults: defaults)
+        }
+        let first = start()
+        await first.refresh()
+        await first.updateInBackground()
+
+        phone.isConnected.withLock { $0 = false }
+        let second = start()
+        await second.refresh()
+        await second.updateInBackground()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while second.connectedSerials.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(second.connectedSerials == ["192.168.1.20:5555"])
+
+        await second.disconnect(second.devices[0])
+        await second.updateInBackground()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(phone.tried.withLock { $0.count } == 1, "A phone disconnected by hand stays disconnected")
+    }
+
     @Test func failedNearbyConnectionSuggestsPairing() async throws {
         let pixel = NearbyDevice(serviceName: "adb-A1-x", address: try DeviceAddress("192.168.1.20:5555"))
         let subject = model(Fake(nearby: [pixel], connectError: ADBCommandError(output("refused", code: 1))))

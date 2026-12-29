@@ -19,6 +19,7 @@ final class AppServices {
             discovery: DeviceDiscoveryService(runner: runner),
             nearbyFinder: NearbyDeviceBrowser(),
             connection: DeviceConnectionService(runner: runner),
+            phones: PhoneIdentityService(runner: runner),
             customADBPath: { settings.customADBPath },
             reconnects: { settings.reconnects })
         clipboard = ClipboardViewModel(server: ScrcpyServer(runner: runner))
