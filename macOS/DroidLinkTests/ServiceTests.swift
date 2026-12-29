@@ -298,6 +298,16 @@ struct DevicesViewModelTests {
         }
     }
 
+    @Test func pairsWithTheCodeOnThePhone() async throws {
+        let address = try DeviceAddress("192.168.1.20:4000")
+        let hidden = model(Fake())
+        await hidden.refresh()
+        #expect(try await hidden.pair(with: address, code: "123456", patience: .zero) == false, "Paired, but not visible on Wi-Fi")
+        for code in ["12345", "1234567", "12345a", "-12345"] {
+            await #expect(throws: PairingError.invalidCode) { try await hidden.pair(with: address, code: code, patience: .zero) }
+        }
+    }
+
     @Test func failedReconnectShowsAnError() async {
         let failure = ADBCommandError(output("no route", code: 1))
         let subject = model(Fake(found: .success([phone(.offline)]), connectError: failure))

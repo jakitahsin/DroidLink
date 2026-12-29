@@ -57,6 +57,7 @@ You talk through the phone: the Mac's microphone is not sent to it.
 |---|---|
 | The phone does not appear | Turn Wireless debugging off and on, and check that both use the same Wi-Fi |
 | The phone appears but does not connect | Pair it again with the QR code |
+| Nothing happens after scanning the QR code | Restart the phone and try again, or use **Connect → Pairing Code** |
 | The picture stutters | Settings → Picture quality → Low |
 | One app is black | That app blocks screen capture. This is normal |
 | No sound | Check Mute in the Phone menu. Sound needs Android 11 or later |

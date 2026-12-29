@@ -5,10 +5,12 @@ import SwiftUI
 struct PairingView: View {
     @Environment(DevicesViewModel.self) private var model
     let onConnect: () -> Void
+    let onUseCode: () -> Void
 
     @State private var code = PairingCode()
     @State private var stage = DevicesViewModel.PairingStage.waiting
     @State private var errorMessage: String?
+    @State private var isSlow = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
@@ -26,6 +28,11 @@ struct PairingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .fixedSize(horizontal: false, vertical: true)
+        .task(id: stage) {
+            isSlow = false
+            guard stage == .waiting, (try? await Task.sleep(for: .seconds(25))) != nil else { return }
+            isSlow = true
+        }
         .task(id: code) {
             do {
                 try await model.pair(with: code) { stage = $0 }
@@ -51,6 +58,12 @@ struct PairingView: View {
             HStack {
                 ProgressView().controlSize(.small)
                 Text(stage.title).foregroundStyle(.secondary)
+            }
+            if isSlow {
+                Text("Scanned, but nothing happens? The phone may not be visible on this Wi-Fi network.")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Use a Pairing Code", action: onUseCode)
             }
         }
     }

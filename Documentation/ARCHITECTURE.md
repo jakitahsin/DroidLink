@@ -50,7 +50,7 @@ No root access is needed, and no app is installed on the phone.
 - **File names never reach the phone's shell.** `adb push` and `adb pull` send them as data, and only fixed folders can be listed. Existing files are never replaced.
 - **Notifications are read when Android's event log reports a change,** and at least every 15 seconds. Android marks both ringing and answered calls as ongoing, so a ringing call is recognised by its Answer button, or by its request for the whole screen. Silent and ongoing ones are skipped.
 - **DroidLink restarts ADB's background server when it is cut off.** macOS lets the server use the local network only through the app that started it. When that app is gone, every connection fails with "No route to host". DroidLink then restarts the server, at most once a minute and never while a device is connected. It also does this before pairing.
-- **Pairing uses Android's own QR format.** The code holds a random name and a one-time password. The phone announces that name with Bonjour, and `adb pair` does the rest.
+- **Pairing uses Android's own QR format.** The code holds a random name and a one-time password. The phone announces that name with Bonjour, and `adb pair` does the rest. A phone can stop announcing itself, so a six-digit code with a typed address works as well.
 - **Calls are answered in two ways.** For the phone's own calls, ADB sends Android's call keys, and only while a call is ringing. Android does not let other programs answer WhatsApp or Messenger calls, so a small helper (`Android/CallButton`) presses the button in the call's notification through Android's UI automation. It runs with ADB's rights for a few seconds and is not installed. On a locked phone it looks for the button on the app's own call screen. After changing it, run `Scripts/build-call-button.sh`.
 - **Only phones the user connected before are reconnected.** Disconnecting by hand forgets a phone.
 
@@ -69,7 +69,6 @@ They open Settings, rotate the screen, play a ringtone and post a test notificat
 - Automatic reconnection and notifications need the main DroidLink window to stay open.
 - Notifications cannot be answered or dismissed from the Mac, and app names are taken from package names.
 - App files (`.apk`) are copied, not installed.
-- Pairing with a six-digit code is done in Terminal: see `PIXEL3_CONNECTION_TEST.md`.
 - A phone found on Wi-Fi shows its serial number until it connects, because its model is not announced.
 - One phone can appear twice if ADB lists it by both address and service name.
 - Builds are signed for this Mac only.

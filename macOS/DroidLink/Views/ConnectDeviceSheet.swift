@@ -2,11 +2,13 @@ import SwiftUI
 
 struct ConnectDeviceSheet: View {
     private enum Method: String, CaseIterable {
-        case qrCode = "QR Code", address = "IP Address"
+        case qrCode = "QR Code", code = "Pairing Code", address = "IP Address"
     }
 
     @Environment(\.dismiss) private var dismiss
     @State private var method = Method.qrCode
+    /// Set when a phone was paired but could not be found on Wi-Fi.
+    @State private var pairedHost: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -22,14 +24,19 @@ struct ConnectDeviceSheet: View {
             }
             switch method {
             case .qrCode:
-                PairingView { dismiss() }
+                PairingView(onConnect: { dismiss() }, onUseCode: { method = .code })
                 HStack {
                     Spacer()
                     Button("Cancel", role: .cancel) { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 }
+            case .code:
+                PairingCodeView(onConnect: { dismiss() }) { host in
+                    pairedHost = host
+                    method = .address
+                }
             case .address:
-                AddressView()
+                AddressView(pairedHost: pairedHost)
             }
         }
         .padding(24)
@@ -41,6 +48,7 @@ private struct AddressView: View {
     @Environment(DevicesViewModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @AppStorage("lastDeviceAddress") private var lastAddress = ""
+    let pairedHost: String?
 
     @State private var text = ""
     @State private var errorMessage: String?
@@ -48,6 +56,10 @@ private struct AddressView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if pairedHost != nil {
+                Label("The phone is paired. One step is left.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            }
             Text("On the phone, open Settings → System → Developer options → Wireless debugging. Enter the IP address and port shown there.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -65,9 +77,12 @@ private struct AddressView: View {
                     .textSelection(.enabled)
             }
 
-            Text("The phone must already be paired with this Mac. If it is not, use the QR code.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            if pairedHost == nil {
+                Text("The phone must already be paired with this Mac. If it is not, use the QR code or pairing code first.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             HStack {
                 if attempt != nil {
@@ -82,7 +97,7 @@ private struct AddressView: View {
                     .disabled(text.isEmpty || attempt != nil)
             }
         }
-        .onAppear { text = lastAddress }
+        .onAppear { text = pairedHost.map { $0 + ":" } ?? lastAddress }
         .onDisappear { attempt?.cancel() }
     }
 

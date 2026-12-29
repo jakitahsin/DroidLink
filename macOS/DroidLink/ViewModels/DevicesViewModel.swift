@@ -174,14 +174,27 @@ final class DevicesViewModel {
         onProgress(.pairing)
         let name = try await connection.pair(with: address, password: code.password, using: installation)
         onProgress(.connecting)
+        guard try await connectPaired(name, patience: patience) else { throw PairingError.notConnected }
+    }
 
-        // ADB can also connect a paired phone by itself.
+    /// Pairs with the address and six-digit code shown on the phone. This also works when the
+    /// phone cannot be found on Wi-Fi. Returns false when it is paired but not connected.
+    func pair(with address: DeviceAddress, code: String, patience: Duration = .seconds(6)) async throws -> Bool {
+        guard let installation else { throw ADBLocatorError.notInstalled }
+        guard code.wholeMatch(of: /[0-9]{6}/) != nil else { throw PairingError.invalidCode }
+        let name = try await connection.pair(with: address, password: code, using: installation)
+        return try await connectPaired(name, patience: patience)
+    }
+
+    /// ADB can also connect a paired phone by itself.
+    private func connectPaired(_ name: String, patience: Duration) async throws -> Bool {
+        guard let installation else { return false }
         let deadline = ContinuousClock.now + patience
         repeat {
             await refresh()
             let phone = found.first { $0.serviceName == name }
             if devices.contains(where: { $0.state == .connected && ($0.serial.hasPrefix(name + ".") || phone?.isSamePhone(as: $0) == true) }) {
-                return
+                return true
             }
             if let phone, busySerials.insert(phone.id).inserted {
                 let connected: Void? = try? await connection.connect(to: phone.address, using: installation)
@@ -191,7 +204,7 @@ final class DevicesViewModel {
             }
             try await Task.sleep(for: .milliseconds(500))
         } while ContinuousClock.now < deadline
-        throw PairingError.notConnected
+        return false
     }
 
     func connect(to address: DeviceAddress) async throws {
@@ -259,10 +272,14 @@ final class DevicesViewModel {
 }
 
 enum PairingError: LocalizedError {
-    case notConnected
+    case notConnected, invalidCode
 
     var errorDescription: String? {
-        "The phone is paired, but it did not connect. Turn Wireless debugging off and on, then click Connect in the list."
+        switch self {
+        case .notConnected:
+            "The phone is paired, but it did not connect. Enter the address from the Wireless debugging page under IP Address."
+        case .invalidCode: "Enter the six digits shown on the phone."
+        }
     }
 }
 
