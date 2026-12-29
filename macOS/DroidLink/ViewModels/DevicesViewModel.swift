@@ -32,6 +32,7 @@ final class DevicesViewModel {
     @ObservationIgnored private let discovery: any DeviceDiscovering
     @ObservationIgnored private let nearbyFinder: any NearbyDeviceFinding
     @ObservationIgnored private let connection: any DeviceConnecting
+    @ObservationIgnored private let pairingFinder: any PairingPhoneFinding
     @ObservationIgnored private let customADBPath: @MainActor () -> String?
     @ObservationIgnored private let reconnects: @MainActor () -> Bool
     @ObservationIgnored private let defaults: UserDefaults
@@ -50,6 +51,7 @@ final class DevicesViewModel {
         discovery: any DeviceDiscovering,
         nearbyFinder: any NearbyDeviceFinding,
         connection: any DeviceConnecting,
+        pairingFinder: any PairingPhoneFinding = PairingPhoneFinder(),
         customADBPath: @escaping @MainActor () -> String?,
         reconnects: @escaping @MainActor () -> Bool = { false },
         defaults: UserDefaults = .standard
@@ -58,6 +60,7 @@ final class DevicesViewModel {
         self.discovery = discovery
         self.nearbyFinder = nearbyFinder
         self.connection = connection
+        self.pairingFinder = pairingFinder
         self.customADBPath = customADBPath
         self.reconnects = reconnects
         self.defaults = defaults
@@ -142,7 +145,7 @@ final class DevicesViewModel {
             // A failure stays silent: nobody asked for this, and it is tried again.
             let connected: Void? = try? await connection.connect(to: phone.address, using: installation)
             busySerials.remove(phone.id)
-            if connected != nil { await refresh() }
+            if connected != nil { await refresh() } else { nearbyFinder.lookAgain(for: phone.serviceName) }
         }
     }
 
@@ -151,9 +154,44 @@ final class DevicesViewModel {
             do {
                 try await service.connect(to: nearbyDevice.address, using: adb)
             } catch let error as ADBCommandError {
+                nearbyFinder.lookAgain(for: nearbyDevice.serviceName)
                 throw NearbyConnectionError(reason: error.message)
             }
         }
+    }
+
+    enum PairingStage: Equatable {
+        case waiting, pairing, connecting
+    }
+
+    /// Waits for a phone to scan the code, then pairs and connects it.
+    func pair(
+        with code: PairingCode, patience: Duration = .seconds(20), onProgress: (PairingStage) -> Void
+    ) async throws {
+        guard let installation else { throw ADBLocatorError.notInstalled }
+        await connection.prepareForPairing(using: installation)
+        let address = try await pairingFinder.address(of: code.serviceName)
+        onProgress(.pairing)
+        let name = try await connection.pair(with: address, password: code.password, using: installation)
+        onProgress(.connecting)
+
+        // ADB can also connect a paired phone by itself.
+        let deadline = ContinuousClock.now + patience
+        repeat {
+            await refresh()
+            let phone = found.first { $0.serviceName == name }
+            if devices.contains(where: { $0.state == .connected && ($0.serial.hasPrefix(name + ".") || phone?.isSamePhone(as: $0) == true) }) {
+                return
+            }
+            if let phone, busySerials.insert(phone.id).inserted {
+                let connected: Void? = try? await connection.connect(to: phone.address, using: installation)
+                busySerials.remove(phone.id)
+                if connected != nil { continue }
+                nearbyFinder.lookAgain(for: name)
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        } while ContinuousClock.now < deadline
+        throw PairingError.notConnected
     }
 
     func connect(to address: DeviceAddress) async throws {
@@ -220,11 +258,19 @@ final class DevicesViewModel {
     }
 }
 
+enum PairingError: LocalizedError {
+    case notConnected
+
+    var errorDescription: String? {
+        "The phone is paired, but it did not connect. Turn Wireless debugging off and on, then click Connect in the list."
+    }
+}
+
 struct NearbyConnectionError: LocalizedError {
     let reason: String
 
     var errorDescription: String? {
-        "\(reason)\n\nIf this Mac is new to the phone, pair them first."
+        "\(reason)\n\nIf this Mac is new to the phone, pair them first: click Connect in the toolbar and scan the QR code."
     }
 }
 

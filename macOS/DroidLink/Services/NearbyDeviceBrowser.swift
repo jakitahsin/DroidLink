@@ -10,6 +10,8 @@ enum NearbyUpdate: Equatable, Sendable {
 @MainActor
 protocol NearbyDeviceFinding {
     func updates() -> AsyncStream<NearbyUpdate>
+    /// Finds a phone's address again. It changes whenever Wireless debugging is turned on.
+    func lookAgain(for serviceName: String)
 }
 
 /// Finds phones with Bonjour, the discovery system built into macOS.
@@ -46,6 +48,14 @@ final class NearbyDeviceBrowser: NearbyDeviceFinding {
         browser.start(queue: .main)
         self.browser = browser
         return stream
+    }
+
+    /// macOS can keep showing a phone while its port changes, so the old address would stay in use.
+    func lookAgain(for serviceName: String) {
+        guard let endpoint = visible[serviceName], lookups[serviceName] == nil else { return }
+        phones[serviceName] = nil
+        publish()
+        lookUpAddress(of: serviceName, at: endpoint)
     }
 
     private func stop() {
@@ -118,7 +128,7 @@ final class NearbyDeviceBrowser: NearbyDeviceFinding {
         continuation?.yield(.found(phones.values.sorted { $0.serviceName < $1.serviceName }))
     }
 
-    static func address(from endpoint: NWEndpoint?) -> DeviceAddress? {
+    nonisolated static func address(from endpoint: NWEndpoint?) -> DeviceAddress? {
         guard case .hostPort(.ipv4(let ip), let port) = endpoint else { return nil }
         // The text can end with a network interface, such as "192.168.1.20%en0".
         let host = "\(ip)".prefix { $0 != "%" }

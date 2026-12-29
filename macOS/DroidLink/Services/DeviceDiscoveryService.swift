@@ -12,6 +12,10 @@ struct ADBCommandError: LocalizedError, Equatable {
             message = "The phone is no longer connected."
             return
         }
+        if let text, text.contains("No route to host") {
+            message = "This Mac could not reach the phone. Check that both use the same Wi-Fi network."
+            return
+        }
         message = text ?? "ADB stopped with code \(output.exitCode)."
     }
 

@@ -1,4 +1,7 @@
+import CoreImage
 import Foundation
+import SwiftUI
+import Synchronization
 import Testing
 @testable import DroidLink
 
@@ -119,6 +122,79 @@ struct ADBServiceTests {
     }
 }
 
+extension DeviceConnecting {
+    func prepareForPairing(using adb: ADBInstallation) async {}
+    func pair(with address: DeviceAddress, password: String, using adb: ADBInstallation) async throws -> String { "adb-A1-x" }
+}
+
+extension NearbyDeviceFinding {
+    func lookAgain(for serviceName: String) {}
+}
+
+struct ADBServerRestartTests {
+    private final class FakeADB: ProcessRunning {
+        let commands = Mutex<[String]>([])
+        let connected: String
+        let recovers: Bool
+        init(connected: String = "", recovers: Bool = true) { (self.connected, self.recovers) = (connected, recovers) }
+
+        func run(_ executable: URL, arguments: [String], timeout: Duration) async throws -> ProcessOutput {
+            commands.withLock { $0.append(arguments[0]) }
+            switch arguments[0] {
+            case "devices": return output("List of devices attached\n\(connected)")
+            case "connect":
+                let restarted = commands.withLock { $0.contains("start-server") }
+                return output(recovers && restarted ? "connected to x\n" : "failed to connect to 'x': No route to host\n")
+            default: return output("")
+            }
+        }
+    }
+
+    private let address = try! DeviceAddress("192.168.1.20:5555")
+
+    @Test func restartsAServerThatCannotReachTheNetwork() async throws {
+        let fake = FakeADB()
+        try await DeviceConnectionService(runner: fake).connect(to: address, using: adb)
+        #expect(fake.commands.withLock { $0 } == ["connect", "devices", "kill-server", "start-server", "connect"])
+    }
+
+    @Test func neverInterruptsAConnectedDevice() async {
+        let fake = FakeADB(connected: "ABC123 device usb:1-1\n")
+        await #expect(throws: ADBCommandError.self) {
+            try await DeviceConnectionService(runner: fake).connect(to: address, using: adb)
+        }
+        #expect(!fake.commands.withLock { $0.contains("kill-server") })
+    }
+
+    @Test func restartsOnlyOnceForAPhoneOutOfReach() async {
+        let fake = FakeADB(recovers: false), service = DeviceConnectionService(runner: fake)
+        for _ in 0..<3 { try? await service.connect(to: address, using: adb) }
+        #expect(fake.commands.withLock { $0.count { $0 == "kill-server" } } == 1)
+    }
+
+    @Test func readsThePairedPhonesName() async throws {
+        let service = DeviceConnectionService(runner: FakeRunner { _, arguments in
+            #expect(arguments == ["pair", "192.168.1.20:5555", "secret"])
+            return output("Successfully paired to 192.168.1.20:5555 [guid=adb-A1-x]\n")
+        })
+        #expect(try await service.pair(with: address, password: "secret", using: adb) == "adb-A1-x")
+        let failing = DeviceConnectionService(runner: FakeRunner { _, _ in output("Failed: Wrong password or connection was dropped.\n") })
+        await #expect(throws: ADBCommandError.self) { _ = try await failing.pair(with: address, password: "x", using: adb) }
+    }
+}
+
+struct PairingCodeTests {
+    @Test @MainActor func cameraCanReadIt() throws {
+        let code = PairingCode()
+        #expect(code != PairingCode())
+        let view = ImageRenderer(content: QRCodeView(text: code.text).frame(width: 184, height: 184))
+        let picture = try #require(view.cgImage)
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)
+        let found = detector?.features(in: CIImage(cgImage: picture)).first as? CIQRCodeFeature
+        #expect(found?.messageString == "WIFI:T:ADB;S:\(code.serviceName);P:\(code.password);;")
+    }
+}
+
 @MainActor
 struct DevicesViewModelTests {
     private struct Fake: ADBLocating, DeviceDiscovering, NearbyDeviceFinding, DeviceConnecting {
@@ -203,6 +279,25 @@ struct DevicesViewModelTests {
         #expect(subject.actionError?.contains("pair") == true)
     }
 
+    private struct FoundPhone: PairingPhoneFinding {
+        func address(of serviceName: String) async throws -> DeviceAddress { try DeviceAddress("192.168.1.20:4000") }
+    }
+
+    @Test func pairsThenConnects() async throws {
+        let pixel = NearbyDevice(serviceName: "adb-A1-x", address: try DeviceAddress("192.168.1.20:5555"))
+        for (devices, works) in [([phone(.connected)], true), ([], false)] {
+            let fake = Fake(found: .success(devices), nearby: [pixel], connectError: ADBCommandError(output("refused", code: 1)))
+            let subject = DevicesViewModel(
+                locator: fake, discovery: fake, nearbyFinder: fake, connection: fake, pairingFinder: FoundPhone(), customADBPath: { nil })
+            await subject.refresh()
+            await subject.watchNearbyDevices()
+            var stages: [DevicesViewModel.PairingStage] = []
+            let result: Void? = try? await subject.pair(with: PairingCode(), patience: .zero) { stages.append($0) }
+            #expect((result != nil) == works)
+            #expect(stages == [.pairing, .connecting])
+        }
+    }
+
     @Test func failedReconnectShowsAnError() async {
         let failure = ADBCommandError(output("no route", code: 1))
         let subject = model(Fake(found: .success([phone(.offline)]), connectError: failure))
@@ -263,5 +358,29 @@ struct DevicesViewModelTests {
         await second.disconnect(try #require(second.devices.first))
         await second.updateInBackground()
         #expect(phone.connections == 2, "Disconnecting by hand is respected")
+    }
+}
+
+@MainActor
+struct PairingPhoneFinderTests {
+    /// Announces a made-up phone on this Mac with macOS's own tool.
+    @Test(.timeLimit(.minutes(1))) func findsThePhoneThatScannedTheCode() async throws {
+        let name = PairingCode().serviceName
+        let search = Task { try await PairingPhoneFinder().address(of: name) }
+        try await Task.sleep(for: .milliseconds(300))
+        let phone = Process()
+        phone.executableURL = URL(filePath: "/usr/bin/dns-sd")
+        phone.arguments = ["-R", name, "_adb-tls-pairing._tcp", "local", "43210"]
+        phone.standardOutput = FileHandle.nullDevice
+        try phone.run()
+        defer { phone.terminate() }
+        #expect(try await search.value.port == 43210)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func stopsWhenTheWindowCloses() async throws {
+        let search = Task { try await PairingPhoneFinder().address(of: "droidlink-nobody") }
+        try await Task.sleep(for: .milliseconds(200))
+        search.cancel()
+        await #expect(throws: CancellationError.self) { try await search.value }
     }
 }

@@ -40,6 +40,7 @@ struct WindowPictureTests {
         call.state = .failed(.answer)
         try await save(CallsView(calls: [call], respond: { _, _ in }, open: { _ in }, ignore: { _ in }), name: "call-failed", size: CGSize(width: 320, height: 130), dark: false)
         try await save(inApp(DashboardView(isConnecting: .constant(false))), name: "dashboard", size: CGSize(width: 720, height: 420))
+        try await save(inApp(ConnectDeviceSheet()), name: "connect", size: CGSize(width: 560, height: 330))
         try await save(inApp(SettingsView()), name: "settings", size: CGSize(width: 720, height: 860))
         try await save(inApp(SettingsView()), name: "settings-light", size: CGSize(width: 720, height: 860), dark: false)
         try await save(inApp(PhoneFilesView(model: services.makeFiles(), serial: serial)), name: "files", size: CGSize(width: 440, height: 480), wait: .seconds(2))

@@ -2,8 +2,8 @@
 
 ## Connect
 1. On the phone, turn on **Settings → System → Developer options → Wireless debugging**. Use the same Wi-Fi network as the Mac.
-2. Open DroidLink. The phone appears under **Available on Wi-Fi**. Click **Connect**.
-3. If the phone asks **Allow USB debugging?**, tap **Allow**.
+2. The first time, pair the phone: in DroidLink click **Connect** in the toolbar. On the phone tap **Pair device with QR code** and point its camera at the Mac's screen. The phone then connects by itself.
+3. If the phone is already paired, it appears under **Available on Wi-Fi**. Click **Connect**.
 
 After the first time, DroidLink connects to this phone by itself.
 
@@ -56,6 +56,7 @@ You talk through the phone: the Mac's microphone is not sent to it.
 | Problem | Try |
 |---|---|
 | The phone does not appear | Turn Wireless debugging off and on, and check that both use the same Wi-Fi |
+| The phone appears but does not connect | Pair it again with the QR code |
 | The picture stutters | Settings → Picture quality → Low |
 | One app is black | That app blocks screen capture. This is normal |
 | No sound | Check Mute in the Phone menu. Sound needs Android 11 or later |
